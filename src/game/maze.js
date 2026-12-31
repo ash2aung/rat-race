@@ -10,6 +10,8 @@ export const CORNERS = [[1, 1], [1, SIDE - 2], [SIDE - 2, 1], [SIDE - 2, SIDE - 
 export const DIRS = { up: [-1, 0], right: [0, 1], down: [1, 0], left: [0, -1] };
 const STEPS = Object.values(DIRS);
 const EXTRA_GAPS = 26;
+const LANDMARK_SPOTS = [5, 7, 9, 11, 13, 15]; // clear of the corners, and of each other's way round
+
 
 export const at = (row, col) => row * SIDE + col;
 
@@ -39,9 +41,31 @@ export function buildMaze(random = Math.random) {
     floor[at(r, c === 1 ? 2 : c - 1)] = 1;
   }
 
+  // One or two landmarks: a block three squares a side with a way all round it.
+  const solid = new Set();
+  const middles = [];
+  for (let tries = 0, want = random() < 0.35 ? 1 : 2; tries < 30 && middles.length < want; tries++) {
+    const [r, c] = [pick(LANDMARK_SPOTS), pick(LANDMARK_SPOTS)];
+    if (middles.some(([a, b]) => Math.abs(a - r) < 6 && Math.abs(b - c) < 6)) continue;
+    middles.push([r, c]);
+    for (let i = -2; i <= 2; i++) {
+      for (let j = -2; j <= 2; j++) {
+        const block = Math.max(Math.abs(i), Math.abs(j)) < 2;
+        floor[at(r + i, c + j)] = block ? 0 : 1;
+        if (block) solid.add(at(r + i, c + j));
+      }
+    }
+  }
+
+  // And up to three clearings, where four paths open into one space.
+  for (let n = Math.floor(random() * 4); n > 0; n--) {
+    const [r, c] = [4 + 2 * Math.floor(random() * 7), 4 + 2 * Math.floor(random() * 7)];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (!solid.has(at(r + i, c + j))) floor[at(r + i, c + j)] = 1;
+  }
+
   const between = [];
   for (let r = 1; r < SIDE - 1; r++) {
-    for (let c = 1; c < SIDE - 1; c++) if ((r + c) % 2 && !floor[at(r, c)]) between.push(at(r, c));
+    for (let c = 1; c < SIDE - 1; c++) if ((r + c) % 2 && !floor[at(r, c)] && !solid.has(at(r, c))) between.push(at(r, c));
   }
   for (let i = 0; i < EXTRA_GAPS && between.length; i++) {
     const n = Math.floor(random() * between.length);
@@ -91,10 +115,4 @@ export function placeCheese(floor, rats, random = Math.random, drops = []) {
   const fair = (far.length ? far : spots).sort((a, b) => a.spread - b.spread).slice(0, 12);
   const { i } = fair[Math.floor(random() * fair.length)];
   return { row: Math.floor(i / SIDE), col: i % SIDE };
-}
-
-// Which wall to draw: the walls next to it as bits, up 1, right 2, down 4, left 8.
-export function wallShape(floor, row, col) {
-  const wall = (r, c) => r >= 0 && c >= 0 && r < SIDE && c < SIDE && !floor[at(r, c)];
-  return STEPS.reduce((bits, [dr, dc], i) => bits | (wall(row + dr, col + dc) ? 1 << i : 0), 0);
 }

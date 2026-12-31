@@ -64,7 +64,7 @@ describe('the protocol', () => {
     }
     expect(decode(encodeCheese(2, 5, 6, { row: 20, col: 19 }, 1))).toEqual({ type: 'cheese', id: 2, row: 5, col: 6, race: 1, cheese: { row: 20, col: 19 } });
     const floor = buildMaze(seeded(2));
-    expect(decode(encodeStart(floor, { row: 9, col: 7 }, 1))).toEqual({ type: 'start', race: 1, cheese: { row: 9, col: 7 }, floor });
+    expect(decode(encodeStart(floor, { row: 9, col: 7 }, 1, 5))).toEqual({ setting: 5, type: 'start', race: 1, cheese: { row: 9, col: 7 }, floor });
   });
 
   test('junk is nothing', () => {

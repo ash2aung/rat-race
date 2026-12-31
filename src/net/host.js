@@ -6,6 +6,7 @@ import { Match } from '../game/match.js';
 import { decode, encodeCat, encodeCaught, encodeCheese, encodeMove, encodeStart, encodeWin } from '../game/protocol.js';
 
 export const SEATS = 4;
+export const SETTING_COUNT = 6; // as many as src/ui/scene.js draws
 export const COUNTDOWN_MS = 3000;
 const PING_MS = 4000;
 const QUIET_MS = 15000; // a player this quiet has lost the connection
@@ -27,6 +28,7 @@ export class Host {
     this.cat = true;
     this.match = null;
     this.raceNumber = 0;
+    this.settings = []; // still to come before any is played again
     this.joins = 0;
     this.timers = new Map();
     this.lastPing = this.touched = now();
@@ -132,7 +134,7 @@ export class Host {
     this.racers = this.seats.map((seat) => seat && { name: seat.name, ...(seat.bot && { bot: true }) });
     this.match = new Match(this.racers.map(Boolean), { random: this.random, cat: this.cat, ...this.matchOptions });
     this.startsAt = this.now() + COUNTDOWN_MS;
-    this.opening = encodeStart(this.match.floor, this.match.cheese, this.raceNumber);
+    this.setting = this.nextSetting();
     this.seats.forEach((seat, id) => {
       if (!seat) return;
       seat.racing = true;
@@ -143,6 +145,14 @@ export class Host {
     this.tellRoom();
   }
 
+  nextSetting() {
+    if (!this.settings.length) {
+      // Never the same one twice running, even as the pack is reshuffled.
+      this.settings = [...Array(SETTING_COUNT).keys()].filter((n) => n !== this.setting);
+    }
+    return this.settings.splice(Math.floor(this.random() * this.settings.length), 1)[0];
+  }
+
   // The race from the start, then what has changed since.
   sendRace(id) {
     const { match, raceNumber } = this;
@@ -150,7 +160,7 @@ export class Host {
     if (!link) return;
     const wait = Math.max(0, Math.round(this.startsAt - this.now()));
     link.send(JSON.stringify({ t: 'race', you: id, racers: this.racers.map((r, i) => match.rats[i] && r), wait }));
-    link.send(encodeStart(match.floor, match.cheese, raceNumber));
+    link.send(encodeStart(match.floor, match.cheese, raceNumber, this.setting));
     if (match.cat) link.send(encodeCat(match.cat, raceNumber));
     if (!wait) {
       const rats = match.rats.map((r) => r && [r.row, r.col, r.score, Math.max(0, Math.round(r.outUntil - this.now()))]);

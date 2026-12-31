@@ -26,7 +26,7 @@ export class Match {
     this.drops = []; // cheeses that caught rats let go of
     this.dropped = null; // and the latest of them, if the last rat caught had one
     this.winner = null;
-    this.cat = cat ? newCat(random) : null;
+    this.cat = cat ? newCat(random, floor) : null;
   }
 
   get running() {

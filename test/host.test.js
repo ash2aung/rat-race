@@ -188,6 +188,18 @@ test('the cat catches a rat that stands still, which goes home a cheese short', 
   expect(match.rats[0]).toMatchObject({ row: CORNERS[0][0], col: CORNERS[0][1], score: 1 });
 });
 
+test('every race is somewhere else, and all the settings come round', () => {
+  room([player(), player()]);
+  const seen = [];
+  for (let i = 0; i < 24; i++) {
+    tell(0, { t: 'start' });
+    seen.push(host.setting);
+    host.finish();
+  }
+  expect(seen.every((setting, i) => setting !== seen[i - 1])).toBe(true);
+  expect(new Set(seen.slice(0, 6)).size).toBe(6);
+});
+
 test('names are trimmed to something that fits', () => {
   room([]);
   expect(cleanName('  a\n\u0000b  ')).toBe('a b');

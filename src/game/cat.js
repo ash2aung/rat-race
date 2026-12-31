@@ -14,11 +14,14 @@ const NAP_MS = 4000;
 
 const corners = new Set(CORNERS.map(([r, c]) => at(r, c)));
 const middle = Math.floor(SIDE / 2);
-const beside = [middle - 1, middle + 1].map((n) => (n % 2 ? n : n + 1));
 
-export function newCat(random) {
-  const pick = () => beside[Math.floor(random() * beside.length)];
-  return { row: pick(), col: pick(), mode: 'nap', nap: FIRST_NAP_MS, wind: WIND, full: 0, goal: null };
+export function newCat(random, floor) {
+  // Near the middle, unless there's something standing there.
+  const from = distances(floor, 1, 1);
+  const far = (i) => Math.abs(Math.floor(i / SIDE) - middle) + Math.abs((i % SIDE) - middle);
+  const free = [...from.keys()].filter((i) => from[i] >= 0).sort((a, b) => far(a) - far(b)).slice(0, 4);
+  const spot = free[Math.floor(random() * free.length)];
+  return { row: Math.floor(spot / SIDE), col: spot % SIDE, mode: 'nap', nap: FIRST_NAP_MS, wind: WIND, full: 0, goal: null };
 }
 
 // One turn: changes the cat, and returns how long until the next.

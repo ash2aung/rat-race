@@ -9,6 +9,8 @@
 // The original left the last bit of a move unused. Here `n` is the race's number, odd or even, so
 // a move still on its way when a new race starts can't count in it.
 //
+// A start also says which of the settings to draw the maze in, 4 bits beside the race's number.
+//
 // The maze takes one bit a square, 56 bytes for 21x21 (the original spent 4 bits, 200 for 20x20).
 import { MODES } from './cat.js';
 import { SIDE } from './maze.js';
@@ -30,9 +32,9 @@ export const encodeCat = (cat, race) => Uint8Array.from(place(TOKEN.CAT, MODES.i
 export const encodeCheese = (id, row, col, next, race) =>
   Uint8Array.from([...place(TOKEN.CHEESE, id, row, col, race), next.row, next.col]);
 
-export function encodeStart(floor, cheese, race) {
+export function encodeStart(floor, cheese, race, setting = 0) {
   const out = new Uint8Array(3 + MAZE_BYTES);
-  out.set([(TOKEN.START << 5) | (race & 1), cheese.row, cheese.col]);
+  out.set([(TOKEN.START << 5) | (setting << 1) | (race & 1), cheese.row, cheese.col]);
   floor.forEach((open, i) => {
     if (open) out[3 + (i >> 3)] |= 0x80 >> (i & 7);
   });
@@ -48,7 +50,7 @@ export function decode(bytes) {
     for (let i = 0; i < floor.length; i++) floor[i] = (bytes[3 + (i >> 3)] >> (7 - (i & 7))) & 1;
     const cheese = { row: bytes[1], col: bytes[2] };
     if (cheese.row >= SIDE || cheese.col >= SIDE) return null;
-    return { type: 'start', race: bytes[0] & 1, cheese, floor };
+    return { type: 'start', race: bytes[0] & 1, setting: (bytes[0] >> 1) & 0b1111, cheese, floor };
   }
   const type = { [TOKEN.MOVE]: 'move', [TOKEN.CHEESE]: 'cheese', [TOKEN.WIN]: 'win', [TOKEN.CAUGHT]: 'caught', [TOKEN.CAT]: 'cat' }[token];
   if (!type || bytes.length !== (type === 'cheese' || type === 'caught' ? 4 : 2)) return null;

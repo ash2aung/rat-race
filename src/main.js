@@ -6,6 +6,7 @@ import { CODE_LENGTH, cleanCode } from './net/code.js';
 import { Host, cleanName } from './net/host.js';
 import { enter } from './net/online.js';
 import { Board, COLOURS, COLOUR_NAMES, loadArt, portrait } from './ui/board.js';
+import { SETTINGS } from './ui/scene.js';
 import { Input } from './ui/input.js';
 import { isMuted, setMuted, sounds } from './ui/sound.js';
 
@@ -140,6 +141,9 @@ function hearPacket(bytes) {
   if (!packet) return;
   if (packet.type === 'start') {
     board.show(view);
+    const { name, page } = SETTINGS[view.setting % SETTINGS.length];
+    $('place').textContent = name;
+    document.documentElement.style.setProperty('--page', page);
     counted = null;
     $('result').hidden = true;
     input.clear();
@@ -262,6 +266,7 @@ function frame(now) {
     if (count !== counted) {
       counted = count;
       $('count').textContent = count;
+      $('place').hidden = left <= 0;
       $('count').classList.toggle('is-word', !!caught);
       if (count && !caught) sounds[count === 'Go!' ? 'go' : 'count']();
     }

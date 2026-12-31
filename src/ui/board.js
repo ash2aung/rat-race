@@ -1,10 +1,10 @@
 // Draws the maze with the original game's art.
-import { SIDE, at, wallShape } from '../game/maze.js';
+import { SIDE } from '../game/maze.js';
 import { STEP_MS } from '../game/match.js';
+import { SETTINGS, drawFog, drawScene } from './scene.js';
 
 const CELL = 32;
 const UP = 4; // the art is held at 4x, so it stays crisp at whatever size the board comes out
-const FLOOR_TILE = 16;
 const RAT = 1.6; // a rat's box, in squares
 const CAT = 2.1;
 const ASLEEP = 9;
@@ -12,28 +12,32 @@ const CAT_STEP_MS = 330;
 const FEET = 27 / 32; // where its feet are in that box
 const WALK = { down: [0, 1, 2, 1], up: [3, 4, 5, 4], left: [6, 7, 8, 7], right: [6, 7, 8, 7] };
 const STAND = { down: 1, up: 4, left: 6, right: 6 };
-const FOG = '#3c3c3c';
 
 export const COLOURS = ['#7fc46a', '#e8cd5a', '#b98af0', '#7cc3f2'];
 export const COLOUR_NAMES = ['Green', 'Yellow', 'Purple', 'Blue'];
 
-async function load(name) {
+async function load(name, up) {
   const img = new Image();
   img.src = `${import.meta.env.BASE_URL}art/${name}.png`;
   await img.decode();
   const canvas = document.createElement('canvas');
-  canvas.width = img.width * UP;
-  canvas.height = img.height * UP;
+  canvas.width = img.width * up;
+  canvas.height = img.height * up;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 
+function sheet(width, height) {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  return { canvas, ctx: canvas.getContext('2d') };
+}
+
 let art;
 export const loadArt = async () => {
-  const [rats, tiles, cheese, cat] = await Promise.all(['rats', 'tiles', 'cheese', 'cat'].map(load));
-  art = { rats, tiles, cheese, cat };
+  const [rats, maps, cheese, cat] = await Promise.all(['rats', 'maps', 'cheese', 'cat'].map((name) => load(name, name === 'maps' ? 1 : UP)));
+  art = { rats, maps, cheese, cat };
 };
 
 function drawSprite(ctx, sheet, row, frame, flip, x, y, size) {
@@ -62,9 +66,10 @@ export class Board {
 
   show(view) {
     this.view = view;
-    this.shapes = Uint8Array.from(view.floor, (open, i) =>
-      open ? FLOOR_TILE : wallShape(view.floor, Math.floor(i / SIDE), i % SIDE),
-    );
+    const setting = view.setting % SETTINGS.length;
+    this.scene = drawScene(art.maps, view.floor, setting, COLOURS);
+    this.fog = drawFog(setting);
+    this.sized = null;
     // The outer wall is never hidden, as in the original.
     this.lit = Float32Array.from(view.floor, (_, i) => {
       const [r, c] = [Math.floor(i / SIDE), i % SIDE];
@@ -73,12 +78,29 @@ export class Board {
     this.cheeseAt = 0;
   }
 
+  // The map and the fog at the size they're shown. Scaled up whole, then smoothly down to fit, so
+  // every pixel of the art comes out the same size to the eye.
+  prepare() {
+    const size = this.square * SIDE;
+    this.sized = [this.scene, this.fog].map((from) => {
+      const up = Math.ceil(size / from.width);
+      const big = sheet(from.width * up, from.height * up);
+      big.ctx.imageSmoothingEnabled = false;
+      big.ctx.drawImage(from, 0, 0, big.canvas.width, big.canvas.height);
+      const out = sheet(size, size);
+      out.ctx.imageSmoothingQuality = 'high';
+      out.ctx.drawImage(big.canvas, 0, 0, size, size);
+      return out.canvas;
+    });
+  }
+
   // Fits the board into this many CSS pixels, on whole device pixels.
   fit(size) {
     const ratio = Math.min(window.devicePixelRatio || 1, 3);
     const square = Math.max(8, Math.floor((size * ratio) / SIDE));
     if (square === this.square && ratio === this.ratio) return;
     this.square = square;
+    this.sized = null;
     this.ratio = ratio;
     this.canvas.width = this.canvas.height = square * SIDE;
     this.canvas.style.width = this.canvas.style.height = `${(square * SIDE) / ratio}px`;
@@ -89,20 +111,16 @@ export class Board {
     if (!view || !s) return;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    const cell = CELL * UP;
-
-    for (let i = 0; i < this.shapes.length; i++) {
+    if (!this.sized) this.prepare();
+    const [scene, fog] = this.sized;
+    ctx.drawImage(scene, 0, 0);
+    for (let i = 0; i < this.lit.length; i++) {
       const [x, y] = [(i % SIDE) * s, Math.floor(i / SIDE) * s];
       if (view.seen[i] && this.lit[i] < 1) this.lit[i] = Math.min(1, this.lit[i] + dt / 160);
-      if (this.lit[i] < 1) {
-        ctx.fillStyle = FOG;
-        ctx.fillRect(x, y, s, s);
-      }
-      if (this.lit[i] > 0) {
-        ctx.globalAlpha = this.lit[i];
-        ctx.drawImage(art.tiles, this.shapes[i] * cell, 0, cell, cell, x, y, s, s);
-        ctx.globalAlpha = 1;
-      }
+      if (this.lit[i] === 1) continue;
+      ctx.globalAlpha = 1 - this.lit[i];
+      ctx.drawImage(fog, x, y, s, s, x, y, s, s);
+      ctx.globalAlpha = 1;
     }
 
     const bob = Math.sin(time / 260) * s * 0.05;
@@ -121,8 +139,12 @@ export class Board {
   drawCheese({ row, col }, size, down) {
     const { ctx, square: s } = this;
     const c = s * size;
-    ctx.fillStyle = 'rgba(251, 182, 0, 0.22)';
-    ctx.fillRect(col * s, row * s, s, s);
+    const [x, y] = [(col + 0.5) * s, (row + 0.5) * s];
+    const glow = ctx.createRadialGradient(x, y, s * 0.2, x, y, s * 1.15);
+    glow.addColorStop(0, 'rgba(255, 236, 150, 0.85)');
+    glow.addColorStop(1, 'rgba(255, 226, 109, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - s * 1.2, y - s * 1.2, s * 2.4, s * 2.4);
     ctx.drawImage(art.cheese, col * s + (s - c) / 2, row * s + (s - c) / 2 + down, c, c);
   }
 

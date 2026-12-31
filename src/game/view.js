@@ -32,6 +32,7 @@ export class RaceView {
     if (p.type === 'start') {
       this.race = p.race;
       this.floor = p.floor;
+      this.setting = p.setting;
       this.cheese = p.cheese;
       this.drops = [];
       this.seen = new Uint8Array(SIDE * SIDE);
