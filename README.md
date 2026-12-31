@@ -1,29 +1,52 @@
-# CMPT371-GP17
-CMPT371 Group Project - Race to the Cheese
-## Contributors
-Ash Aung<br>
-Kyaw Htet Aung<br>
-Khanh Doan<br>
-Brandon Chattha<br>
+# Rat Race
 
-## Objective
-Start with a mostly invisible maze with a character in each corner. The goal is to collect 3 Cheese around the maze before anyone else.
-## Mechanics
-### General
-Use 'WASD' to move your character in any cardinal direction. Walking through walls or spaces occupied by others is not allowed.
-### Cheese
-Only 1 *objective item* is on the board at a time. As soon as it is collected by a player, a new one will randomly spawn. *objective item*s cannot spawn on walls.
-### Players
-Each player can move as fast as they can type. Moving onto a cell occupied by an enemy will result in a stun until the enemy moves, and moving onto the 3rd *objective item* will result in a win for that player.
-### Maze
-To begin, most of the map will be hidden as a space will only be shown if a player has been adjacent to it at some point during the current game. Unrevealed spaces will be displayed as black tiles. Regardless of whether a player has discovered the space an enemy or the Cheese is on, it will always be visible on the map. Additionally, the outer border of walls will always be shown. Each player can see where every other player is and has been.
-## How To Play
-Clone the repository from the github link above and make sure you are on the main branch.
+Four rats, one dark maze. First to three cheeses wins. Play it at **[ash2aung.me/rat-race](https://ash2aung.me/rat-race/)**.
 
-In the directory MazeGame, run the command “mvn javafx:run”.
+- Make a game and send your friends the four-letter code or the link. Up to four can play, on any networks.
+- Bots take the empty seats, so it also works alone.
+- Runs in a browser, with a keyboard or on a phone.
 
-(If you are a single person on a windows machine, you can run ./run4clients.bat which is a script that opens 4 terminals and run the start command in each, for convenient testing) 
+## Where it comes from
 
-The game requires 4 concurrent players. The Client attempts to connect to the Server by pressing the “Start game” button. Once all 4 players have connected, the game will begin.
+This is the web version of *Race to the Cheese*, a CMPT 371 group project at Simon Fraser University, written in Java and JavaFX by:
 
-Note: The Server currently only serve 4 Clients for a match at a time. Extra connection attempts beyond the 4 required will be queued for the next match (which begins when the current match ends and the server automatically disconnects from all 4 players).
+- Ash Aung ([@ash2aung](https://github.com/ash2aung))
+- Kyaw Htet Aung
+- Khanh Doan
+- Brandon Chattha
+
+This repository starts from the group project's full history, so everyone's commits are here, and the Java game is still in [`MazeGame/`](MazeGame) with [its own README](MazeGame/README.md).
+
+The rats, walls, cheese and title are the original game's art, packed for the web by `tools/pack-art.py`.
+
+## The rules
+
+- The maze is dark until a rat has been next to a square. What one rat uncovers, everyone sees.
+- The cheese and the other rats are always visible.
+- There is one cheese at a time. Take it and the next one appears somewhere about as far from every rat.
+- You can't walk through walls or other rats.
+
+## How it works
+
+One player's browser runs the room and referees the race ([`src/net/host.js`](src/net/host.js), [`src/game/match.js`](src/game/match.js)). The others send it their moves and draw what it says happened. Your own steps show at once and are corrected if the referee disagrees ([`src/game/view.js`](src/game/view.js)).
+
+The race uses the original's binary protocol ([`src/game/protocol.js`](src/game/protocol.js)). A move is still two bytes. The maze now takes one bit a square, so all of it fits in 56 bytes.
+
+The site is static, so messages between browsers go through [HiveMQ's public MQTT broker](https://www.hivemq.com/mqtt/public-mqtt-broker/) over a secure WebSocket, encrypted with a key made from the game code ([`src/net/online.js`](src/net/online.js)). It is a free test service with no promise of being up. Playing alone doesn't use it.
+
+Changes from the Java rules: the maze is 21 squares a side instead of 20 so that all four corners are alike, no floor square is ever walled off, and everybody has the same top speed.
+
+## Working on it
+
+```bash
+npm install
+npm run dev
+npm test               # rules, protocol, bots, room
+npm run build
+npm run test:online    # four real browsers play a race through the relay (needs Chrome)
+npm run deploy         # builds and publishes to the gh-pages branch
+```
+
+## License
+
+[MIT](LICENSE)

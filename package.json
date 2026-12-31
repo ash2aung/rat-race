@@ -1,0 +1,25 @@
+{
+  "name": "rat-race",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Four rats, one maze, three cheeses. A browser version of the CMPT 371 game Race to the Cheese.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:online": "node test/four-players.mjs",
+    "deploy": "tools/deploy.sh",
+    "art": "python3 tools/pack-art.py"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/jersey-15": "^6.0.1"
+  }
+}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Rat Race</title>
+    <meta name="description" content="Four rats, one dark maze. First to three cheeses wins. Play with friends using a game code, or alone against bots." />
+    <meta name="theme-color" content="#b1a983" />
+    <meta property="og:title" content="Rat Race" />
+    <meta property="og:description" content="Four rats, one dark maze. First to three cheeses wins." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ash2aung.me/rat-race/" />
+    <meta property="og:image" content="https://ash2aung.me/rat-race/og.png" />
+    <link rel="canonical" href="https://ash2aung.me/rat-race/" />
+    <link rel="icon" type="image/png" href="/art/cheese.png" />
+  </head>
+  <body>
+    <main id="app" data-screen="menu">
+      <section class="screen menu" data-for="menu" aria-labelledby="title">
+        <h1 id="title"><img src="/art/title.png" alt="Welcome to the Rat Race" width="64" height="64" /></h1>
+        <div class="menu__side">
+          <p class="lede">Four rats, one dark maze. First to three cheeses wins.</p>
+          <form id="name-form">
+            <label for="name">Your name</label>
+            <input id="name" maxlength="12" autocomplete="nickname" placeholder="Rat" spellcheck="false" />
+          </form>
+          <button id="make" class="btn btn--main">Make a game</button>
+          <form id="join-form" class="join">
+            <label for="code">Have a code?</label>
+            <div class="join__row">
+              <input id="code" class="code-input" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" />
+              <button class="btn">Join</button>
+            </div>
+          </form>
+          <button id="solo" class="btn btn--plain">Play alone against bots</button>
+          <p id="menu-status" class="status" role="status"></p>
+        </div>
+        <p class="how">
+          Move with <b>WASD</b>, the arrow keys, or the pad on a phone. The maze is dark until a rat has been near, and
+          what one rat uncovers, everyone sees. You can always see the cheese and the other rats. You can't walk through them.
+        </p>
+      </section>
+
+      <section class="screen lobby" data-for="lobby" aria-labelledby="lobby-title" hidden>
+        <h2 id="lobby-title">Game code</h2>
+        <p id="lobby-code" class="big-code"></p>
+        <button id="share" class="btn btn--plain">Copy the link</button>
+        <ol id="seats" class="seats"></ol>
+        <label id="bots-row" class="check"><input id="bots" type="checkbox" checked /> Bots take the empty seats</label>
+        <button id="start" class="btn btn--main">Start the race</button>
+        <p id="lobby-status" class="status" role="status"></p>
+        <button class="btn btn--plain leave">Leave</button>
+      </section>
+
+      <section class="screen race" data-for="race" aria-label="Race" hidden>
+        <ol id="scores" class="scores"></ol>
+        <div class="stage" id="stage">
+          <div class="frame">
+            <canvas id="board" role="img" aria-label="The maze"></canvas>
+            <p id="count" class="count" aria-live="assertive"></p>
+            <div id="result" class="result" role="dialog" aria-labelledby="result-title" hidden>
+              <canvas id="result-rat" class="result__rat"></canvas>
+              <h2 id="result-title"></h2>
+              <button id="again" class="btn btn--main">Race again</button>
+              <p id="result-status" class="status" role="status"></p>
+              <button id="to-lobby" class="btn btn--plain">Back to the lobby</button>
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <div id="pad" class="pad" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="controls__row">
+            <button id="mute" class="btn btn--plain btn--small"></button>
+            <button class="btn btn--plain btn--small leave">Leave</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>
+        By Ash Aung, Kyaw Htet Aung, Khanh Doan and Brandon Chattha, from their CMPT 371 project.
+        <a href="https://github.com/ash2aung/rat-race">Code</a>
+      </p>
+    </footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
