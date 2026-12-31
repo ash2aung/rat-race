@@ -5,14 +5,20 @@ import { RaceView } from './game/view.js';
 import { CODE_LENGTH, cleanCode } from './net/code.js';
 import { Host, cleanName } from './net/host.js';
 import { enter } from './net/online.js';
-import { Board, COLOURS, COLOUR_NAMES, loadArt, portrait } from './ui/board.js';
+import { Board, COLOURS, COLOUR_NAMES, loadArt, lookOf, portrait } from './ui/board.js';
 import { SETTINGS } from './ui/scene.js';
 import { Input } from './ui/input.js';
 import { isMuted, setMuted, sounds } from './ui/sound.js';
+import { drawTitle } from './ui/title.js';
+import { Wardrobe } from './ui/wardrobe.js';
 
 const $ = (id) => document.getElementById(id);
 const app = $('app');
 const board = new Board($('board'));
+const wardrobe = new Wardrobe((look) => {
+  showLook(look);
+  tell({ t: 'look', look });
+});
 const input = new Input($('pad'), () => app.dataset.screen === 'race' && $('result').hidden);
 
 let link = null; // where this player's moves and choices go
@@ -29,6 +35,7 @@ function screen(name) {
   for (const section of app.children) section.hidden = section.dataset.for !== name;
   if (name === 'race') resize();
   else input.clear();
+  wardrobe.open(name === 'wardrobe');
 }
 
 function say(id, text = '', error = false) {
@@ -61,7 +68,7 @@ function alone() {
   // Straight back into this page, but never in the middle of the room's own work.
   const mine = { local: true, send: (data) => queueMicrotask(() => link && hear(data)) };
   link = { send: (data) => host.receive(0, data), close: () => host.close() };
-  host.join(mine, myName());
+  host.join(mine, myName(), null, wardrobe.look);
   for (const seat of [1, 2, 3]) tell({ t: 'bot', seat, on: true });
   tell({ t: 'start' });
 }
@@ -71,7 +78,7 @@ const tell = (order) => link?.send(JSON.stringify(order));
 async function online(code) {
   busy(true, code ? 'Looking for the game…' : 'Setting up a game…');
   try {
-    link = await enter(code, myName(), {
+    link = await enter(code, myName(), wardrobe.look, {
       onData: hear,
       onGap: (on) => ($('gap').hidden = !on),
       onLost: () => home('The connection to the game dropped.'),
@@ -173,7 +180,7 @@ function showRoom() {
     ...room.seats.map((seat, id) => {
       const item = el('li', seat ? 'seat' : 'seat is-empty');
       const rat = el('canvas');
-      portrait(rat, id);
+      portrait(rat, lookOf(seat, id));
       const name = !seat ? 'Empty' : seat.bot ? `${COLOUR_NAMES[id]} bot` : seat.name + (id === room.you ? ' (you)' : '');
       item.append(rat, el('b', '', name));
       const note = seat?.away ? 'reconnecting…' : seat?.wins ? `${seat.wins} won` : '';
@@ -210,7 +217,7 @@ function showScores() {
       const item = el('li', id === view.you ? 'score is-you' : 'score');
       item.style.setProperty('--rat', COLOURS[id]);
       const rat = el('canvas');
-      portrait(rat, id);
+      portrait(rat, lookOf(racer, id));
       const pips = el('span', 'pips');
       const score = view.rats?.[id]?.score ?? 0;
       pips.setAttribute('role', 'img');
@@ -234,13 +241,18 @@ function showResult(id) {
   (won ? sounds.win : sounds.lose)();
   input.clear();
   const racer = view.racers[id];
-  portrait($('result-rat'), id);
+  portrait($('result-rat'), lookOf(racer, id));
   $('result-title').textContent = won ? 'You win!' : `${racer.bot ? `The ${COLOUR_NAMES[id].toLowerCase()} bot` : racer.name} wins`;
   $('to-lobby').textContent = room?.code ? 'Back to the lobby' : 'Back to the menu';
   $('result').hidden = false;
   showRoom();
   // Not at once: a key held at the finish shouldn't press it.
   setTimeout(() => !$('result').hidden && !$('again').hidden && $('again').focus({ preventScroll: true }), 600);
+}
+
+function showLook(look) {
+  drawTitle($('title-rat'), look);
+  for (const canvas of document.querySelectorAll('.my-rat')) portrait(canvas, look, 1, false, true);
 }
 
 function resize() {
@@ -283,6 +295,19 @@ function frame(now) {
 
 $('make').addEventListener('click', () => online(null));
 $('solo').addEventListener('click', alone);
+let from = 'menu';
+for (const button of document.querySelectorAll('.dress-open')) {
+  button.addEventListener('click', () => {
+    from = app.dataset.screen;
+    screen('wardrobe');
+    $('wardrobe-title').focus();
+  });
+}
+$('dressed').addEventListener('click', () => {
+  screen(link ? 'lobby' : 'menu');
+  document.querySelector(`[data-for='${from}'] .dress-open`).focus();
+});
+$('shuffle').addEventListener('click', () => wardrobe.shuffle());
 $('name-form').addEventListener('submit', (e) => e.preventDefault());
 $('join-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -327,4 +352,5 @@ showMute();
 $('name').value = localStorage.getItem('rat-race:name') ?? '';
 $('code').value = cleanCode(new URLSearchParams(location.search).get('game'));
 await loadArt();
+wardrobe.start();
 requestAnimationFrame(frame);

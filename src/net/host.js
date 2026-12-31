@@ -2,6 +2,7 @@
 // (server/worker.js). Playing alone, it runs in the page. Either way a player is a link to send to,
 // and everything a player does arrives through receive().
 import { botPause, botStep } from '../game/bot.js';
+import { cleanLook } from '../game/look.js';
 import { Match } from '../game/match.js';
 import { decode, encodeCat, encodeCaught, encodeCheese, encodeMove, encodeStart, encodeWin } from '../game/protocol.js';
 
@@ -22,7 +23,7 @@ export const cleanName = (name) =>
 export class Host {
   constructor({ code = null, now = () => performance.now(), random = Math.random, matchOptions = {}, onEmpty = () => {} } = {}) {
     Object.assign(this, { code, now, random, matchOptions, onEmpty });
-    this.seats = Array(SEATS).fill(null); // { name, bot } or { name, token, link, heard, away, racing, since }
+    this.seats = Array(SEATS).fill(null); // { name, bot } or { name, look, token, link, heard, away, racing, since }
     this.wins = Array(SEATS).fill(0);
     this.leader = -1; // who can start races: whoever has been here longest
     this.cat = true;
@@ -37,7 +38,7 @@ export class Host {
 
   // Seats a player and returns their number, or -1 if there's no room. Someone new takes an empty
   // seat, or else a bot's. Someone who lost the connection gets their own seat back.
-  join(link, name, token = null) {
+  join(link, name, token = null, look = null) {
     const mine = token ? this.seats.findIndex((seat) => seat && !seat.bot && seat.token === token) : -1;
     if (mine !== -1) {
       const seat = this.seats[mine];
@@ -50,7 +51,7 @@ export class Host {
     let id = this.seats.indexOf(null);
     if (id === -1) id = this.seats.findIndex((seat) => seat.bot);
     if (id === -1) return -1;
-    this.seats[id] = { name: cleanName(name), token, link, heard: this.now(), away: null, racing: false, since: this.joins++ };
+    this.seats[id] = { name: cleanName(name), look: cleanLook(look), token, link, heard: this.now(), away: null, racing: false, since: this.joins++ };
     this.wins[id] = 0;
     this.touched = this.now();
     if (this.leader === -1) this.leader = id;
@@ -116,6 +117,11 @@ export class Host {
     if (order?.t === 'pong') return;
     this.touched = this.now();
     if (order?.t === 'bye') return this.leave(id);
+    if (order?.t === 'look') {
+      // Any time: a race under way keeps the look it started with.
+      this.seats[id].look = cleanLook(order.look) ?? this.seats[id].look;
+      return this.tellRoom();
+    }
     if (id !== this.leader || this.match) return;
     if (order?.t === 'start') return this.start();
     if (order?.t === 'cat') this.cat = !!order.on;
@@ -131,7 +137,7 @@ export class Host {
   start() {
     if (!this.canStart) return;
     this.raceNumber += 1;
-    this.racers = this.seats.map((seat) => seat && { name: seat.name, ...(seat.bot && { bot: true }) });
+    this.racers = this.seats.map((seat) => seat && { name: seat.name, look: seat.look, ...(seat.bot && { bot: true }) });
     this.match = new Match(this.racers.map(Boolean), { random: this.random, cat: this.cat, ...this.matchOptions });
     this.startsAt = this.now() + COUNTDOWN_MS;
     this.setting = this.nextSetting();
@@ -228,7 +234,7 @@ export class Host {
   }
 
   tellRoom() {
-    const seats = this.seats.map((seat, id) => seat && { name: seat.name, wins: this.wins[id], bot: !!seat.bot, away: !!seat.away });
+    const seats = this.seats.map((seat, id) => seat && { name: seat.name, look: seat.look, wins: this.wins[id], bot: !!seat.bot, away: !!seat.away });
     const { code, leader, cat } = this;
     this.seats.forEach((seat, you) =>
       seat?.link?.send(JSON.stringify({ t: 'room', code, you, leader, seats, cat, racing: !!this.match })),

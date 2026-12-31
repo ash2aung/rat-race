@@ -1,9 +1,10 @@
 // Draws the maze with the original game's art.
 import { SIDE, at } from '../game/maze.js';
 import { STEP_MS } from '../game/match.js';
+import { classicLook } from '../game/look.js';
+import { CELL, FRAMES, pixels } from './rats.js';
 import { SETTINGS, drawFog, drawOutside, drawScene, landmarksOf } from './scene.js';
 
-const CELL = 32;
 const UP = 4; // the art is held at 4x, so it stays crisp at whatever size the board comes out
 const RAT = 1.6; // a rat's box, in squares
 const CAT = 2.1;
@@ -36,25 +37,39 @@ function sheet(width, height) {
 
 let art;
 export const loadArt = async () => {
-  const [rats, maps, cheese, cat] = await Promise.all(['rats', 'maps', 'cheese', 'cat'].map((name) => load(name, name === 'maps' ? 1 : UP)));
-  art = { rats, maps, cheese, cat };
+  const [maps, cheese, cat] = await Promise.all(['maps', 'cheese', 'cat'].map((name) => load(name, name === 'maps' ? 1 : UP)));
+  art = { maps, cheese, cat };
 };
 
-function drawSprite(ctx, sheet, row, frame, flip, x, y, size) {
+// Somebody's look, or for a bot the original rat of that colour.
+export const lookOf = (racer, id) => racer?.look ?? classicLook(id);
+
+// These frames of a rat dressed like this, side by side.
+function dress(look, frames) {
+  const small = sheet(CELL * frames.length, CELL);
+  frames.forEach((frame, i) => small.ctx.putImageData(new ImageData(pixels(look, frame), CELL), i * CELL, 0));
+  const big = sheet(small.canvas.width * UP, CELL * UP);
+  big.ctx.imageSmoothingEnabled = false;
+  big.ctx.drawImage(small.canvas, 0, 0, big.canvas.width, big.canvas.height);
+  return big.canvas;
+}
+const ALL = [...Array(FRAMES).keys()];
+
+function drawSprite(ctx, sheet, frame, flip, x, y, size) {
   ctx.save();
   ctx.translate(x, y);
   if (flip) ctx.scale(-1, 1);
   const cell = CELL * UP;
-  ctx.drawImage(sheet, frame * cell, row * cell, cell, cell, -size / 2, -size * FEET, size, size);
+  ctx.drawImage(sheet, frame * cell, 0, cell, cell, -size / 2, -size * FEET, size, size);
   ctx.restore();
 }
 
-// A rat on its own small canvas, for the lobby, the scores and the winner.
-export function portrait(canvas, id, frame = 1) {
+// A rat on its own small canvas, for the lobby, the scores, the winner and the wardrobe.
+export function portrait(canvas, look, frame = 1, flip = false, close = false) {
   canvas.width = canvas.height = CELL * UP;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  drawSprite(ctx, art.rats, id, frame, false, canvas.width / 2, canvas.height * FEET, canvas.width);
+  drawSprite(ctx, dress(look, [frame]), 0, flip, canvas.width / 2, canvas.height * (close ? 0.97 : FEET), canvas.width * (close ? 1.16 : 1));
 }
 
 export class Board {
@@ -66,6 +81,7 @@ export class Board {
 
   show(view) {
     this.view = view;
+    this.rats = view.racers.map((racer, id) => racer && dress(lookOf(racer, id), ALL));
     const setting = view.setting % SETTINGS.length;
     this.scene = drawScene(art.maps, view.floor, setting, COLOURS);
     this.fog = drawFog(setting);
@@ -141,10 +157,13 @@ export class Board {
     const cast = [view.cat, ...view.rats].filter(Boolean).sort((a, z) => a.shown.row - z.shown.row);
     for (const one of cast) {
       if (one === view.cat) this.drawCat(one, time, dt);
-      else this.drawRat(one, time, dt, bob);
+      else this.drawRat(one, time, dt);
     }
     // One the cat is lying on pokes out in front of it.
     if (under) this.drawCheese(under, 0.9, s * 0.3 + bob);
+    // Names go over everything, yours last.
+    const named = view.rats.filter((rat) => rat && rat.outUntil <= performance.now()).sort((a, z) => (a.id === view.you) - (z.id === view.you));
+    for (const rat of named) this.drawTag(rat, (rat.shown.col + 0.5) * s, (rat.shown.row + 0.94) * s);
   }
 
   drawCheese({ row, col }, size, down) {
@@ -170,16 +189,49 @@ export class Board {
     };
   }
 
-  drawRat(rat, time, dt, bob) {
-    const { ctx, view, square: s } = this;
+  drawRat(rat, time, dt) {
+    const { ctx, square: s } = this;
     const { frame, x, y } = this.pose(rat, time, dt, STEP_MS);
     const out = rat.outUntil - performance.now();
-    this.shadow(x, y, s * 0.44, COLOURS[rat.id], 0.55);
+    this.ring(x, y, COLOURS[rat.id]);
     if (out > 0) ctx.globalAlpha = 0.4;
-    drawSprite(ctx, art.rats, rat.id, frame, rat.facing === 'right', x, y, s * RAT);
+    drawSprite(ctx, this.rats[rat.id], frame, rat.facing === 'right', x, y, s * RAT);
     ctx.globalAlpha = 1;
     if (out > 0) return this.mark(Math.ceil(out / 1000), x, y - s * 0.25, s * 1.2, '#fff');
-    if (rat.id === view.you) this.pointer(x, y - s * RAT * 0.72 + bob, s * 0.2);
+  }
+
+  // Rats can dress alike, so whose is whose is on the floor and over their heads.
+  ring(x, y, colour) {
+    const { ctx, square: s } = this;
+    this.shadow(x, y, s * 0.5, colour, 0.35);
+    ctx.beginPath();
+    ctx.ellipse(x, y, s * 0.5, s * 0.2, 0, 0, Math.PI * 2);
+    ctx.lineWidth = s * 0.17;
+    ctx.strokeStyle = '#000';
+    ctx.stroke();
+    ctx.lineWidth = s * 0.09;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  }
+
+  drawTag(rat, x, y) {
+    const { ctx, view, square: s } = this;
+    const racer = view.racers[rat.id];
+    const you = rat.id === view.you;
+    const text = you ? 'You' : racer.bot ? COLOUR_NAMES[rat.id] : racer.name;
+    const size = Math.max(s * 0.62, 10 * this.ratio);
+    ctx.font = `${size}px 'Jersey 15'`;
+    ctx.textAlign = 'center';
+    const [w, h] = [ctx.measureText(text).width + size * 0.5, size * 0.9];
+    // Over the hat, and never off the board.
+    const cx = Math.min(Math.max(x, w / 2 + 2), this.canvas.width - w / 2 - 2);
+    const top = Math.max(2, y - s * 1.62 - h);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(cx - w / 2 - s * 0.06, top - s * 0.06, w + s * 0.12, h + s * 0.12);
+    ctx.fillStyle = you ? '#fff' : COLOURS[rat.id];
+    ctx.fillRect(cx - w / 2, top, w, h);
+    ctx.fillStyle = '#17100f';
+    ctx.fillText(text, cx, top + h * 0.8);
   }
 
   drawCat(cat, time, dt) {
@@ -187,7 +239,7 @@ export class Board {
     const { frame, x, y } = this.pose(cat, time, dt, CAT_STEP_MS);
     const asleep = cat.mode === 'nap';
     this.shadow(x, y, s * 0.62, '#000', 0.4);
-    drawSprite(ctx, art.cat, 0, asleep ? ASLEEP : frame, !asleep && cat.facing === 'right', x, y, s * CAT);
+    drawSprite(ctx, art.cat, asleep ? ASLEEP : frame, !asleep && cat.facing === 'right', x, y, s * CAT);
     if (cat.mode === 'prowl') return;
     if (asleep) this.mark('z', x + s * 0.5, y - s * (1.1 + ((time / 900) % 1) * 0.4), s * 0.8, '#fff');
     else this.mark('!', x, y - s * 1.75, s * 1.3, '#ff5a4a');
@@ -224,19 +276,5 @@ export class Board {
     rat.shown.row += dr * step;
     rat.shown.col += dc * step;
     return true;
-  }
-
-  pointer(x, y, r) {
-    const { ctx } = this;
-    ctx.beginPath();
-    ctx.moveTo(x - r, y - r * 1.3);
-    ctx.lineTo(x + r, y - r * 1.3);
-    ctx.lineTo(x, y);
-    ctx.closePath();
-    ctx.lineWidth = Math.max(2, r * 0.55);
-    ctx.strokeStyle = '#000';
-    ctx.stroke();
-    ctx.fillStyle = '#fff';
-    ctx.fill();
   }
 }

@@ -17,13 +17,14 @@
   <body>
     <main id="app" data-screen="menu">
       <section class="screen menu" data-for="menu" aria-labelledby="title">
-        <h1 id="title"><img src="/art/title.png" alt="Welcome to the Rat Race" width="64" height="64" /></h1>
+        <h1 id="title"><img src="/art/title.png" alt="Welcome to the Rat Race" width="64" height="72" /><canvas id="title-rat" width="64" height="72" aria-hidden="true"></canvas></h1>
         <div class="menu__side">
           <p class="lede">Four rats, one dark maze, one cat. First to three cheeses wins.</p>
           <form id="name-form">
             <label for="name">Your name</label>
             <input id="name" maxlength="12" autocomplete="nickname" placeholder="Rat" spellcheck="false" />
           </form>
+          <button class="btn dress dress-open"><canvas class="my-rat" aria-hidden="true"></canvas> Dress your rat</button>
           <button id="make" class="btn btn--main">Make a game</button>
           <form id="join-form" class="join">
             <label for="code">Have a code?</label>
@@ -48,10 +49,21 @@
         <button id="share" class="btn btn--plain">Copy the link</button>
         <ol id="seats" class="seats"></ol>
         <label class="check"><input id="cat" type="checkbox" checked /> A cat hunts the rats</label>
+        <button class="btn dress dress-open"><canvas class="my-rat" aria-hidden="true"></canvas> Dress your rat</button>
         <button id="start" class="btn btn--main">Start the race</button>
         <p id="lobby-status" class="status" role="status"></p>
         <p id="lobby-note" class="status" role="status"></p>
         <button class="btn btn--plain leave">Leave</button>
+      </section>
+
+      <section class="screen wardrobe" data-for="wardrobe" aria-labelledby="wardrobe-title" hidden>
+        <h2 id="wardrobe-title" tabindex="-1">Dress your rat</h2>
+        <div class="mirror">
+          <canvas id="mirror" role="img" aria-label="Your rat"></canvas>
+          <button id="shuffle" class="btn">Shuffle</button>
+          <button id="dressed" class="btn btn--main">Done</button>
+        </div>
+        <div id="rails" class="rails"></div>
       </section>
 
       <section class="screen race" data-for="race" aria-label="Race" hidden>

@@ -66,7 +66,7 @@ function dial(code, hello, { onData, onClose }) {
 
 // Makes a room (no code given) or joins one. If the connection drops it goes back for the same
 // seat; `onGap` hears true while it's trying and false once it's back, `onLost` if it gives up.
-export async function enter(code, name, { onData, onGap, onLost }) {
+export async function enter(code, name, look, { onData, onGap, onLost }) {
   const token = crypto.randomUUID();
   let line = null;
   let over = false;
@@ -77,7 +77,7 @@ export async function enter(code, name, { onData, onGap, onLost }) {
     const until = performance.now() + RETRY_FOR_MS;
     while (!over && performance.now() < until) {
       try {
-        const next = await dial(code, { t: 'hi', name, token }, { onData, onClose: again });
+        const next = await dial(code, { t: 'hi', name, look, token }, { onData, onClose: again });
         if (over) return next.close();
         line = next;
         return onGap(false);
@@ -93,7 +93,7 @@ export async function enter(code, name, { onData, onGap, onLost }) {
   for (let tries = 4; !line; tries--) {
     if (make) code = newCode();
     try {
-      line = await dial(code, { t: 'hi', name, token, make }, { onData, onClose: () => over || again() });
+      line = await dial(code, { t: 'hi', name, look, token, make }, { onData, onClose: () => over || again() });
     } catch (error) {
       if (error.message === 'taken' && tries > 1) continue;
       throw new NetError(WHY[error.message]?.(code) ?? NO_SERVER);

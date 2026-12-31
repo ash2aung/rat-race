@@ -91,6 +91,12 @@ try {
     const v = window.__ratRace();
     return JSON.stringify([v.rats.map((r) => [r.row, r.col, r.score]), v.cheese]);
   })));
+  const looks = await Promise.all(all.map((p) => p.evaluate(() => JSON.stringify([window.__ratRace().racers.map((r) => r.look), JSON.parse(localStorage.getItem('rat-race:look')), window.__ratRace().you]))));
+  const worn = looks.map((text) => JSON.parse(text));
+  for (const [seen, own, you] of worn) {
+    if (JSON.stringify(seen) !== JSON.stringify(worn[0][0]) || JSON.stringify(seen[you]) !== JSON.stringify(own)) throw new Error('the four screens disagree about who wears what');
+  }
+  console.log('everyone sees everyone dressed as they chose');
   if (new Set(boards).size !== 1) throw new Error(`the four screens disagree\n${boards.join('\n')}`);
   console.log('all four screens agree', boards[0].slice(0, 70));
   await host.screenshot({ path: 'shots/race.png' });

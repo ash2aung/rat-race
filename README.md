@@ -54,7 +54,8 @@ Good places to start changing things:
 
 - **Speed and scoring:** the constants at the top of [`match.js`](src/game/match.js), such as `STEP_MS` and `CHEESE_TO_WIN`.
 - **The cat:** the constants at the top of [`cat.js`](src/game/cat.js) set how fast it is, how far it sees and how long it naps.
-- **The art:** [`draw-maps.py`](tools/draw-maps.py) draws the map pieces, and [`scene.js`](src/ui/scene.js) places them. Run it with `python3 tools/draw-maps.py` (needs Pillow). `npm run art` packs the rats and cheese from the Java game (needs Pillow and NumPy).
+- **The art:** [`draw-maps.py`](tools/draw-maps.py) draws the map pieces, and [`scene.js`](src/ui/scene.js) places them. Run it with `python3 tools/draw-maps.py` (needs Pillow). `npm run art` packs the cheese and title from the Java game (needs Pillow and NumPy).
+- **The rats:** [`rats.js`](src/ui/rats.js) holds their fur, hats, shirts and pants.
 
 ## How a race works
 

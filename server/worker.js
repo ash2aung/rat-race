@@ -70,7 +70,7 @@ export class Room extends DurableObject {
       if (!hello.make && !this.host) return refuse('nobody');
       this.host ??= new Host({ code, onEmpty: () => (this.host = null) });
       host = this.host;
-      seat = host.join(link, hello.name, token);
+      seat = host.join(link, hello.name, token, hello.look);
       if (seat === -1) refuse('full');
     });
     const gone = () => {
