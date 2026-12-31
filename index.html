@@ -13,15 +13,15 @@
     <meta property="og:image" content="https://ash2aung.me/rat-race/og.png" />
     <link rel="canonical" href="https://ash2aung.me/rat-race/" />
     <link rel="icon" type="image/png" href="/rat-race/art/cheese.png" />
-    <script type="module" crossorigin src="/rat-race/assets/index-C3ezQKvZ.js"></script>
-    <link rel="stylesheet" crossorigin href="/rat-race/assets/index-DIhi6a8q.css">
+    <script type="module" crossorigin src="/rat-race/assets/index-CJLL1lg1.js"></script>
+    <link rel="stylesheet" crossorigin href="/rat-race/assets/index-CBvuXbNV.css">
   </head>
   <body>
     <main id="app" data-screen="menu">
       <section class="screen menu" data-for="menu" aria-labelledby="title">
         <h1 id="title"><img src="/rat-race/art/title.png" alt="Welcome to the Rat Race" width="64" height="64" /></h1>
         <div class="menu__side">
-          <p class="lede">Four rats, one dark maze. First to three cheeses wins.</p>
+          <p class="lede">Four rats, one dark maze, one cat. First to three cheeses wins.</p>
           <form id="name-form">
             <label for="name">Your name</label>
             <input id="name" maxlength="12" autocomplete="nickname" placeholder="Rat" spellcheck="false" />
@@ -38,8 +38,9 @@
           <p id="menu-status" class="status" role="status"></p>
         </div>
         <p class="how">
-          Move with <b>WASD</b>, the arrow keys, or the pad on a phone. The maze is dark until a rat has been near, and
-          what one rat uncovers, everyone sees. You can always see the cheese and the other rats. You can't walk through them.
+          Move with <b>WASD</b>, the arrow keys, or the pad on a phone: one press is one square, and holding on keeps you walking. The maze is dark until a rat has been near, and
+          what one rat uncovers, everyone sees. You can always see the cheese, the other rats and the cat. If the cat gets you,
+          you drop a cheese for anyone to take and sit out in your corner for 3 seconds, or 5 if you had none. It won't go into the corners, and you can step over it while it sleeps.
         </p>
       </section>
 
@@ -48,9 +49,10 @@
         <p id="lobby-code" class="big-code"></p>
         <button id="share" class="btn btn--plain">Copy the link</button>
         <ol id="seats" class="seats"></ol>
-        <label id="bots-row" class="check"><input id="bots" type="checkbox" checked /> Bots take the empty seats</label>
+        <label class="check"><input id="cat" type="checkbox" checked /> A cat hunts the rats</label>
         <button id="start" class="btn btn--main">Start the race</button>
         <p id="lobby-status" class="status" role="status"></p>
+        <p id="lobby-note" class="status" role="status"></p>
         <button class="btn btn--plain leave">Leave</button>
       </section>
 
@@ -59,6 +61,7 @@
         <div class="stage" id="stage">
           <div class="frame">
             <canvas id="board" role="img" aria-label="The maze"></canvas>
+            <p id="place" class="place"></p>
             <p id="count" class="count" aria-live="assertive"></p>
             <div id="result" class="result" role="dialog" aria-labelledby="result-title" hidden>
               <canvas id="result-rat" class="result__rat"></canvas>
@@ -78,6 +81,7 @@
         </div>
       </section>
     </main>
+    <p id="gap" class="gap" role="status" hidden>Connection lost. Getting you back in…</p>
     <footer>
       <p>
         By Ash Aung, Kyaw Htet Aung, Khanh Doan and Brandon Chattha, from their CMPT 371 project.
