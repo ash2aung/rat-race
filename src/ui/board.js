@@ -1,7 +1,7 @@
 // Draws the maze with the original game's art.
-import { SIDE } from '../game/maze.js';
+import { SIDE, at } from '../game/maze.js';
 import { STEP_MS } from '../game/match.js';
-import { SETTINGS, drawFog, drawScene } from './scene.js';
+import { SETTINGS, drawFog, drawOutside, drawScene, landmarksOf } from './scene.js';
 
 const CELL = 32;
 const UP = 4; // the art is held at 4x, so it stays crisp at whatever size the board comes out
@@ -69,6 +69,8 @@ export class Board {
     const setting = view.setting % SETTINGS.length;
     this.scene = drawScene(art.maps, view.floor, setting, COLOURS);
     this.fog = drawFog(setting);
+    this.outside = drawOutside(art.maps, view.floor, setting, COLOURS);
+    this.landmarks = landmarksOf(view.floor);
     this.sized = null;
     // The outer wall is never hidden, as in the original.
     this.lit = Float32Array.from(view.floor, (_, i) => {
@@ -82,7 +84,7 @@ export class Board {
   // every pixel of the art comes out the same size to the eye.
   prepare() {
     const size = this.square * SIDE;
-    this.sized = [this.scene, this.fog].map((from) => {
+    this.sized = [this.scene, this.fog, this.outside].map((from) => {
       const up = Math.ceil(size / from.width);
       const big = sheet(from.width * up, from.height * up);
       big.ctx.imageSmoothingEnabled = false;
@@ -112,7 +114,11 @@ export class Board {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     if (!this.sized) this.prepare();
-    const [scene, fog] = this.sized;
+    const [scene, fog, outside] = this.sized;
+    // Seeing any of a landmark shows all of it: nobody could get near its middle.
+    for (const block of this.landmarks) {
+      if (block.some((i) => view.seen[i])) for (const i of block) this.lit[i] = Math.min(1, this.lit[i] + dt / 160);
+    }
     ctx.drawImage(scene, 0, 0);
     for (let i = 0; i < this.lit.length; i++) {
       const [x, y] = [(i % SIDE) * s, Math.floor(i / SIDE) * s];
@@ -120,6 +126,11 @@ export class Board {
       if (this.lit[i] === 1) continue;
       ctx.globalAlpha = 1 - this.lit[i];
       ctx.drawImage(fog, x, y, s, s, x, y, s, s);
+      // The outer wall beside it keeps to itself what joins on here.
+      const [r, c] = [Math.floor(i / SIDE), i % SIDE];
+      for (const [a, b] of [r === 1 && [0, c], r === SIDE - 2 && [SIDE - 1, c], c === 1 && [r, 0], c === SIDE - 2 && [r, SIDE - 1]].filter(Boolean)) {
+        ctx.drawImage(outside, b * s, a * s, s, s, b * s, a * s, s, s);
+      }
       ctx.globalAlpha = 1;
     }
 

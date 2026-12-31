@@ -18,7 +18,9 @@ This is the web version of *Race to the Cheese*, a CMPT 371 group project at Sim
 
 This repository starts from the group project's full history, so everyone's commits are here, and the Java game is still in [`MazeGame/`](MazeGame) with [its own README](MazeGame/README.md).
 
-The rats, walls, cheese and title are the original game's art, packed for the web by `tools/pack-art.py`. The cat is new.
+The rats, cheese and title are the original game's art, packed for the web by `tools/pack-art.py`. The cat and the maps are new.
+
+There are six places to race: a kitchen, a cellar, a sewer, a garden, a toy room and a back street. `tools/draw-maps.py` draws their pieces, and [`src/ui/scene.js`](src/ui/scene.js) puts a new map together from them for every race.
 
 ## The rules
 

@@ -27,9 +27,9 @@ const FRONTS = [11, 2];
 const ODD_FRONT = [13, 1]; // a window, a drain, some ivy
 const TOPPERS = [14, 3];
 
-function dice(floor) {
-  let n = 2166136261;
-  for (const open of floor) n = Math.imul(n ^ (open + 1), 16777619);
+const seedOf = (floor) => floor.reduce((n, open) => Math.imul(n ^ (open + 1), 16777619), 2166136261);
+
+function dice(n) {
   return () => {
     n = (n + 0x6d2b79f5) | 0;
     let t = Math.imul(n ^ (n >>> 15), 1 | n);
@@ -38,13 +38,30 @@ function dice(floor) {
   };
 }
 
+// The squares of each landmark: a wall where the maze would have had a path is the middle of one.
+export function landmarksOf(floor) {
+  const blocks = [];
+  for (let r = 1; r < SIDE; r += 2) {
+    for (let c = 1; c < SIDE; c += 2) {
+      if (!floor[at(r, c)]) blocks.push([-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => at(r + i, c + j))));
+    }
+  }
+  return blocks;
+}
+
+// The outer wall as it looks before anyone has seen what joins on to it.
+export const drawOutside = (sheet, floor, setting, colours) => {
+  const bare = floor.map((_, i) => (i % SIDE && i % SIDE < SIDE - 1 && i > SIDE && i < SIDE * (SIDE - 1) ? 1 : 0));
+  return drawScene(sheet, bare, setting, colours, seedOf(floor));
+};
+
 // The whole map, 20 pixels a square.
-export function drawScene(sheet, floor, setting, colours) {
+export function drawScene(sheet, floor, setting, colours, seed = seedOf(floor)) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIDE * SQ;
   const ctx = canvas.getContext('2d');
   const { light, chequer } = SETTINGS[setting];
-  const random = dice(floor);
+  let random = dice(seed);
   const chance = (p) => random() < p;
   const top = setting * BLOCK;
   const small = ([from, count], x, y, h = SQ) => {
@@ -70,15 +87,8 @@ export function drawScene(sheet, floor, setting, colours) {
     for (let r = 0; r < SIDE; r++) for (let c = 0; c < SIDE; c++) visit(r, c, c * SQ, r * SQ);
   };
 
-  // A wall where the maze would have had a path is the middle of a landmark, three squares a side.
-  const landmarks = [];
-  const covered = new Set();
-  each((r, c) => {
-    if (r % 2 && c % 2 && !open(r, c)) {
-      landmarks.push([r, c]);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) covered.add(at(r + i, c + j));
-    }
-  });
+  const landmarks = landmarksOf(floor);
+  const covered = new Set(landmarks.flat());
   const near = (r, c) => [[-1, 0], [0, 1], [1, 0], [0, -1]].map(([a, b]) => open(r + a, c + b));
   const alone = (r, c) => r > 0 && c > 0 && r < SIDE - 1 && c < SIDE - 1 && near(r, c).every(Boolean);
 
@@ -113,8 +123,7 @@ export function drawScene(sheet, floor, setting, colours) {
 
   each((r, c, x, y) => {
     if (open(r, c)) return;
-    const landmark = landmarks.find(([a, b]) => a === r - 1 && b === c + 1);
-    if (landmark) {
+    if (landmarks.some((block) => block[6] === at(r, c))) {
       // Drawn from its bottom row, so it stands in front of everything behind it.
       ctx.drawImage(sheet, nextLandmark() * 60, top + 44, 60, 64, x, y - 2 * SQ - TALL, 60, 64);
     }
@@ -125,6 +134,7 @@ export function drawScene(sheet, floor, setting, colours) {
     }
     const [up, right, down, left] = near(r, c);
     const face = down ? FACE : 0;
+    random = dice(seed ^ Math.imul(at(r, c) + 1, 0x9e3779b1)); // the same pieces here, whatever is next to it
     small(TOPS, x, y, SQ - face);
     if (up) rect(light, x, y + 1, SQ, 1);
     if (left) rect(light, x + 1, y + (up ? 1 : 0), 1, SQ - face - (up ? 1 : 0));
