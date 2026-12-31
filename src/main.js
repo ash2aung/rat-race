@@ -152,6 +152,7 @@ function hearPacket(bytes) {
   if (packet.type === 'caught') {
     sounds.caught();
     if (packet.id === view.you) input.clear();
+    showScores();
   }
   if (packet.type === 'cheese' || packet.type === 'win') showScores();
   if (packet.type === 'win') showResult(packet.id);
@@ -244,6 +245,7 @@ function resize() {
   const below = upright ? document.querySelector('.controls').offsetHeight + 28 : 16;
   const top = upright ? stage.top + scrollY : 12;
   board.fit(Math.max(168, Math.min(stage.width - 8, innerHeight - top - below)));
+  $('stage').style.setProperty('--board', board.canvas.style.width);
 }
 
 // ---- the race
@@ -254,11 +256,14 @@ function frame(now) {
   last = now;
   if (app.dataset.screen === 'race' && view?.ready) {
     const left = goAt - now;
-    const count = left > 0 ? String(Math.ceil(left / 1000)) : left > -600 ? 'Go!' : '';
+    const me = view.rats[view.you];
+    const caught = me && me.outUntil - now > me.outFor - 1200;
+    const count = left > 0 ? String(Math.ceil(left / 1000)) : left > -600 ? 'Go!' : caught ? 'Caught!' : '';
     if (count !== counted) {
       counted = count;
       $('count').textContent = count;
-      if (count) sounds[count === 'Go!' ? 'go' : 'count']();
+      $('count').classList.toggle('is-word', !!caught);
+      if (count && !caught) sounds[count === 'Go!' ? 'go' : 'count']();
     }
     if (left <= 0 && now >= nextStep && view.winner === null && input.step(now, (dir, turn) => view.step(dir, turn))) {
       // Kept to the beat while walking, whatever the screen's own rate.

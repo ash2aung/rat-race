@@ -1,6 +1,6 @@
 // Draws the maze with the original game's art.
 import { SIDE, at, wallShape } from '../game/maze.js';
-import { STEP_MS, STUN_MS } from '../game/match.js';
+import { STEP_MS } from '../game/match.js';
 
 const CELL = 32;
 const UP = 4; // the art is held at 4x, so it stays crisp at whatever size the board comes out
@@ -105,18 +105,25 @@ export class Board {
       }
     }
 
-    const { cheese } = view;
     const bob = Math.sin(time / 260) * s * 0.05;
-    const c = s * 1.25;
-    ctx.fillStyle = 'rgba(251, 182, 0, 0.22)';
-    ctx.fillRect(cheese.col * s, cheese.row * s, s, s);
-    ctx.drawImage(art.cheese, cheese.col * s + (s - c) / 2, cheese.row * s + (s - c) / 2 + bob, c, c);
+    const under = view.drops.find((d) => d.row === view.cat?.row && d.col === view.cat.col);
+    for (const cheese of [view.cheese, ...view.drops]) if (cheese !== under) this.drawCheese(cheese, 1.25, bob);
 
     const cast = [view.cat, ...view.rats].filter(Boolean).sort((a, z) => a.shown.row - z.shown.row);
     for (const one of cast) {
       if (one === view.cat) this.drawCat(one, time, dt);
       else this.drawRat(one, time, dt, bob);
     }
+    // One the cat is lying on pokes out in front of it.
+    if (under) this.drawCheese(under, 0.9, s * 0.3 + bob);
+  }
+
+  drawCheese({ row, col }, size, down) {
+    const { ctx, square: s } = this;
+    const c = s * size;
+    ctx.fillStyle = 'rgba(251, 182, 0, 0.22)';
+    ctx.fillRect(col * s, row * s, s, s);
+    ctx.drawImage(art.cheese, col * s + (s - c) / 2, row * s + (s - c) / 2 + down, c, c);
   }
 
   // How something with these walking frames looks right now, and where its feet are.
@@ -133,9 +140,12 @@ export class Board {
   drawRat(rat, time, dt, bob) {
     const { ctx, view, square: s } = this;
     const { frame, x, y } = this.pose(rat, time, dt, STEP_MS);
-    const stunned = time < rat.caughtAt + STUN_MS;
+    const out = rat.outUntil - performance.now();
     this.shadow(x, y, s * 0.44, COLOURS[rat.id], 0.55);
-    if (!stunned || Math.floor(time / 90) % 2) drawSprite(ctx, art.rats, rat.id, frame, rat.facing === 'right', x, y, s * RAT);
+    if (out > 0) ctx.globalAlpha = 0.4;
+    drawSprite(ctx, art.rats, rat.id, frame, rat.facing === 'right', x, y, s * RAT);
+    ctx.globalAlpha = 1;
+    if (out > 0) return this.mark(Math.ceil(out / 1000), x, y - s * 0.25, s * 1.2, '#fff');
     if (rat.id === view.you) this.pointer(x, y - s * RAT * 0.72 + bob, s * 0.2);
   }
 
@@ -146,16 +156,20 @@ export class Board {
     this.shadow(x, y, s * 0.62, '#000', 0.4);
     drawSprite(ctx, art.cat, 0, asleep ? ASLEEP : frame, !asleep && cat.facing === 'right', x, y, s * CAT);
     if (cat.mode === 'prowl') return;
-    ctx.font = `${s * (asleep ? 0.8 : 1.3)}px 'Jersey 15'`;
+    if (asleep) this.mark('z', x + s * 0.5, y - s * (1.1 + ((time / 900) % 1) * 0.4), s * 0.8, '#fff');
+    else this.mark('!', x, y - s * 1.75, s * 1.3, '#ff5a4a');
+  }
+
+  mark(text, x, y, size, colour) {
+    const { ctx } = this;
+    ctx.font = `${size}px 'Jersey 15'`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = s * 0.2;
+    ctx.lineWidth = this.square * 0.2;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#000';
-    ctx.fillStyle = asleep ? '#fff' : '#ff5a4a';
-    const up = y - s * (asleep ? 1.1 + ((time / 900) % 1) * 0.4 : 1.75);
-    const text = asleep ? 'z' : '!';
-    ctx.strokeText(text, x + (asleep ? s * 0.5 : 0), up);
-    ctx.fillText(text, x + (asleep ? s * 0.5 : 0), up);
+    ctx.fillStyle = colour;
+    ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
   }
 
   shadow(x, y, r, colour, alpha) {

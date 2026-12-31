@@ -4,7 +4,7 @@
 //   0 1 0 p p r r r   r r c c c c c n
 //
 // The cat's packets are new, and the same shape: where it is, with what it's doing in place of the
-// rat's number, and where a caught rat was sent.
+// rat's number. When it catches a rat: where the rat was sent, then where its cheese fell.
 //
 // The original left the last bit of a move unused. Here `n` is the race's number, odd or even, so
 // a move still on its way when a new race starts can't count in it.
@@ -14,6 +14,7 @@ import { MODES } from './cat.js';
 import { SIDE } from './maze.js';
 
 const TOKEN = { CAUGHT: 0b001, CAT: 0b110, MOVE: 0b010, CHEESE: 0b011, WIN: 0b100, START: 0b101 };
+const NOWHERE = 255; // it had no cheese to drop
 const MAZE_BYTES = Math.ceil((SIDE * SIDE) / 8);
 
 const place = (token, id, row, col, race) => [
@@ -23,7 +24,8 @@ const place = (token, id, row, col, race) => [
 
 export const encodeMove = (id, row, col, race) => Uint8Array.from(place(TOKEN.MOVE, id, row, col, race));
 export const encodeWin = (id, row, col, race) => Uint8Array.from(place(TOKEN.WIN, id, row, col, race));
-export const encodeCaught = (id, row, col, race) => Uint8Array.from(place(TOKEN.CAUGHT, id, row, col, race));
+export const encodeCaught = (id, row, col, drop, race) =>
+  Uint8Array.from([...place(TOKEN.CAUGHT, id, row, col, race), drop?.row ?? NOWHERE, drop?.col ?? NOWHERE]);
 export const encodeCat = (cat, race) => Uint8Array.from(place(TOKEN.CAT, MODES.indexOf(cat.mode), cat.row, cat.col, race));
 export const encodeCheese = (id, row, col, next, race) =>
   Uint8Array.from([...place(TOKEN.CHEESE, id, row, col, race), next.row, next.col]);
@@ -49,7 +51,7 @@ export function decode(bytes) {
     return { type: 'start', race: bytes[0] & 1, cheese, floor };
   }
   const type = { [TOKEN.MOVE]: 'move', [TOKEN.CHEESE]: 'cheese', [TOKEN.WIN]: 'win', [TOKEN.CAUGHT]: 'caught', [TOKEN.CAT]: 'cat' }[token];
-  if (!type || bytes.length !== (type === 'cheese' ? 4 : 2)) return null;
+  if (!type || bytes.length !== (type === 'cheese' || type === 'caught' ? 4 : 2)) return null;
   const packet = {
     type,
     id: (bytes[0] >> 3) & 0b11,
@@ -65,6 +67,10 @@ export function decode(bytes) {
   if (type === 'cheese') {
     packet.cheese = { row: bytes[2], col: bytes[3] };
     if (packet.cheese.row >= SIDE || packet.cheese.col >= SIDE) return null;
+  }
+  if (type === 'caught') {
+    packet.drop = bytes[2] === NOWHERE && bytes[3] === NOWHERE ? null : { row: bytes[2], col: bytes[3] };
+    if (packet.drop && (packet.drop.row >= SIDE || packet.drop.col >= SIDE)) return null;
   }
   return packet;
 }

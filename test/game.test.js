@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { botStep } from '../src/game/bot.js';
-import { CHEESE_TO_WIN, Match, STEP_MS } from '../src/game/match.js';
+import { CHEESE_TO_WIN, Match, OUT_EMPTY_MS, OUT_MS, STEP_MS } from '../src/game/match.js';
 import { CORNERS, SIDE, at, buildMaze, distances, placeCheese } from '../src/game/maze.js';
 import { decode, encodeCat, encodeCaught, encodeCheese, encodeMove, encodeStart, encodeWin } from '../src/game/protocol.js';
 import { RaceView } from '../src/game/view.js';
@@ -159,6 +159,15 @@ describe("a player's view", () => {
   });
 });
 
+test('rats sitting in all four corners shut nobody out of anywhere', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const floor = buildMaze(seeded(seed));
+    for (const [r, c] of CORNERS) floor[at(r, c)] = 0;
+    const away = distances(floor, 1, 3);
+    expect(floor.every((open, i) => !open || away[i] >= 0), `seed ${seed}`).toBe(true);
+  }
+});
+
 describe('the cat', () => {
   // Bots racing with a cat about, on a clock of our own.
   const race = (seed) => {
@@ -203,6 +212,31 @@ describe('the cat', () => {
     expect(m.move(0, row, col, 3000)).toBe('caught');
   });
 
+  test('takes a cheese off a caught rat, which anyone can pick up', () => {
+    const m = new Match(everyone, { random: seeded(3), cat: true });
+    const [rat, thief] = m.rats;
+    const inner = distances(m.floor, m.cheese.row, m.cheese.col).findIndex((d) => d === 4);
+    Object.assign(rat, { row: Math.floor(inner / SIDE), col: inner % SIDE, score: 2 });
+    const { cheese } = m;
+    m.caught(rat, 1000);
+    expect(rat).toMatchObject({ row: 1, col: 1, score: 1, outUntil: 1000 + OUT_MS });
+    expect(m.drops).toEqual([{ row: Math.floor(inner / SIDE), col: inner % SIDE }]);
+    expect(m.move(0, 1, 2, 1000 + OUT_MS - 10)).toBe('no');
+
+    const [r, c] = [Math.floor(inner / SIDE), inner % SIDE];
+    const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [r + a, c + b]).find(([a, b]) => m.floor[at(a, b)]);
+    [thief.row, thief.col] = beside;
+    expect(m.move(1, r, c, 5000)).toBe('cheese');
+    expect([thief.score, m.drops, m.cheese]).toEqual([1, [], cheese]);
+  });
+
+  test('keeps a rat with nothing to lose out for longer', () => {
+    const m = new Match(everyone, { random: seeded(3), cat: true });
+    m.caught(m.rats[0], 1000);
+    expect(m.rats[0]).toMatchObject({ score: 0, outUntil: 1000 + OUT_EMPTY_MS });
+    expect([m.drops, m.dropped]).toEqual([[], null]);
+  });
+
   test('never drops a caught rat on the cheese', () => {
     const m = new Match(everyone, { random: seeded(2), cat: true });
     [m.cheese.row, m.cheese.col] = CORNERS[0];
@@ -230,7 +264,8 @@ describe('the cat', () => {
     for (const mode of ['nap', 'prowl', 'chase']) {
       expect(decode(encodeCat({ row: 9, col: 20, mode }, 1))).toMatchObject({ type: 'cat', row: 9, col: 20, mode, race: 1 });
     }
-    expect(decode(encodeCaught(2, 19, 1, 0))).toEqual({ type: 'caught', id: 2, row: 19, col: 1, race: 0 });
+    expect(decode(encodeCaught(2, 19, 1, null, 0))).toEqual({ type: 'caught', id: 2, row: 19, col: 1, race: 0, drop: null });
+    expect(decode(encodeCaught(2, 19, 1, { row: 7, col: 20 }, 0)).drop).toEqual({ row: 7, col: 20 });
   });
 });
 

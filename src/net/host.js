@@ -153,15 +153,15 @@ export class Host {
     link.send(encodeStart(match.floor, match.cheese, raceNumber));
     if (match.cat) link.send(encodeCat(match.cat, raceNumber));
     if (!wait) {
-      const rats = match.rats.map((r) => r && [r.row, r.col, r.score]);
-      link.send(JSON.stringify({ t: 'sync', rats, seen: match.seen.join('') }));
+      const rats = match.rats.map((r) => r && [r.row, r.col, r.score, Math.max(0, Math.round(r.outUntil - this.now()))]);
+      link.send(JSON.stringify({ t: 'sync', rats, drops: match.drops, seen: match.seen.join('') }));
     }
   }
 
   driveBot(id, wait = 0) {
     this.timers.set(id, setTimeout(() => {
       if (!this.match) return;
-      const step = this.now() < this.match.rats[id].stunnedUntil ? null : botStep(this.match, id);
+      const step = this.now() < this.match.rats[id].outUntil ? null : botStep(this.match, id);
       if (step) this.play(id, step.row, step.col);
       if (this.match) this.driveBot(id);
     }, wait + botPause(this.random)));
@@ -179,7 +179,7 @@ export class Host {
 
   tellCaught(id) {
     const { row, col } = this.match.rats[id];
-    this.toRacers(encodeCaught(id, row, col, this.raceNumber));
+    this.toRacers(encodeCaught(id, row, col, this.match.dropped, this.raceNumber));
   }
 
   play(id, row, col) {

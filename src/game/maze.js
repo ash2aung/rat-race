@@ -47,7 +47,17 @@ export function buildMaze(random = Math.random) {
     const n = Math.floor(random() * between.length);
     floor[between.splice(n, 1)[0]] = 1;
   }
-  return floor;
+
+  // A rat sitting in its corner mustn't shut anyone out of the squares beyond it, so with all four
+  // corners taken there is still a way to everywhere.
+  for (;;) {
+    const open = floor.slice();
+    for (const [r, c] of CORNERS) open[at(r, c)] = 0;
+    const reached = distances(open, 1, 3);
+    const joins = between.filter((i) => !floor[i] && [1, SIDE].some((d) => open[i - d] && open[i + d] && reached[i - d] < 0 !== reached[i + d] < 0));
+    if (!joins.length) return floor;
+    floor[pick(joins)] = 1;
+  }
 }
 
 // Steps from a square to every square, -1 where there's no way.
@@ -67,11 +77,11 @@ export function distances(floor, row, col) {
 }
 
 // Somewhere for the next cheese that's about as far from every rat, and close to none of them.
-export function placeCheese(floor, rats, random = Math.random) {
+export function placeCheese(floor, rats, random = Math.random, drops = []) {
   const maps = rats.map(({ row, col }) => distances(floor, row, col));
   const spots = [];
   for (let i = 0; i < floor.length; i++) {
-    if (!floor[i]) continue;
+    if (!floor[i] || drops.some((d) => at(d.row, d.col) === i)) continue;
     const away = maps.map((m) => m[i]);
     const near = Math.min(...away);
     if (near < 1) continue;

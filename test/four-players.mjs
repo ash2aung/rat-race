@@ -14,11 +14,11 @@ let rooms;
 if (!url) {
   process.env.VITE_SERVER = 'ws://localhost:8791';
   await build({ logLevel: 'error', build: { outDir: 'shots/dist' } });
-  rooms = spawn('npx', ['wrangler', 'dev', '--port', '8791', '--var', 'ORIGINS:http://localhost:4391'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  rooms = spawn('npx', ['wrangler', 'dev', '--port', '8791', '--var', 'ORIGINS:http://localhost:4395'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   rooms.stderr.on('data', (d) => /error/i.test(d) && process.stderr.write(d));
   for (let i = 0; i < 60 && !(await fetch('http://localhost:8791/').catch(() => null)); i++) await new Promise((r) => setTimeout(r, 250));
-  server = await preview({ build: { outDir: 'shots/dist' }, preview: { port: 4391, strictPort: true } });
-  url = 'http://localhost:4391/rat-race/';
+  server = await preview({ build: { outDir: 'shots/dist' }, preview: { port: 4395, strictPort: true } });
+  url = 'http://localhost:4395/rat-race/';
 }
 mkdirSync('shots', { recursive: true });
 

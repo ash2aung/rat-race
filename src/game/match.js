@@ -4,8 +4,9 @@ import { CORNERS, SIDE, at, buildMaze, distances, placeCheese } from './maze.js'
 
 export const CHEESE_TO_WIN = 3;
 export const STEP_MS = 200; // how long a rat takes over one square
-export const STUN_MS = 1000; // how long a caught rat sees stars, back in its corner
-const SAFE_MS = 3000; // and how long before the cat will look at it again
+export const OUT_MS = 3000; // how long a caught rat sits out, back in its corner
+export const OUT_EMPTY_MS = 5000; // and one that had no cheese to lose
+const SAFE_MS = 2000; // how long after that before the cat will look at it again
 
 // A rat may take a few steps early, because the network delivers them in clumps, but not go faster
 // than STEP_MS over any distance. The slack covers two clocks not running quite alike.
@@ -18,10 +19,12 @@ export class Match {
     this.floor = floor;
     this.seen = new Uint8Array(SIDE * SIDE);
     this.rats = seats.map((playing, id) =>
-      playing ? { id, row: CORNERS[id][0], col: CORNERS[id][1], score: 0, steps: CLUMP, at: 0, stunnedUntil: 0, safeUntil: 0 } : null,
+      playing ? { id, row: CORNERS[id][0], col: CORNERS[id][1], score: 0, steps: CLUMP, at: 0, outUntil: 0, safeUntil: 0 } : null,
     );
     this.running.forEach((rat) => this.look(rat));
     this.cheese = placeCheese(floor, this.running, random);
+    this.drops = []; // cheeses that caught rats let go of
+    this.dropped = null; // and the latest of them, if the last rat caught had one
     this.winner = null;
     this.cat = cat ? newCat(random) : null;
   }
@@ -46,27 +49,35 @@ export class Match {
     return { wait, caught: prey?.id ?? null };
   }
 
-  // Back to its corner, or the nearest free square to it, but never onto the cheese: that has to be
-  // walked to. It keeps its cheeses.
+  // The rat drops a cheese where it was caught, for anyone to take, and sits out in its corner. With
+  // none to drop, it sits out longer. `dropped` is where the cheese fell, or null.
   caught(rat, now) {
     sleep(this.cat);
+    const drop = rat.score > 0 ? this.nearest(rat, rat) : null;
+    if (drop) {
+      this.drops.push(drop);
+      rat.score -= 1;
+    }
     const [row, col] = CORNERS[rat.id];
-    const away = distances(this.floor, row, col);
-    const cheese = at(this.cheese.row, this.cheese.col);
-    const free = [...away.keys()]
-      .filter((i) => away[i] >= 0 && i !== cheese && !this.running.some((r) => r !== rat && at(r.row, r.col) === i))
-      .reduce((best, i) => (away[i] < away[best] ? i : best));
-    rat.row = Math.floor(free / SIDE);
-    rat.col = free % SIDE;
-    rat.stunnedUntil = now + STUN_MS;
-    rat.safeUntil = now + SAFE_MS;
+    Object.assign(rat, this.nearest({ row, col }, rat));
+    rat.outUntil = now + (drop ? OUT_MS : OUT_EMPTY_MS);
+    rat.safeUntil = rat.outUntil + SAFE_MS;
     this.look(rat);
+    this.dropped = drop;
+  }
+
+  // The nearest square to a place with no cheese on it and nobody there but this rat.
+  nearest({ row, col }, rat) {
+    const away = distances(this.floor, row, col);
+    const taken = new Set([this.cheese, ...this.drops, ...this.running.filter((r) => r !== rat)].map((t) => at(t.row, t.col)));
+    const i = [...away.keys()].filter((n) => away[n] >= 0 && !taken.has(n)).reduce((best, n) => (away[n] < away[best] ? n : best));
+    return { row: Math.floor(i / SIDE), col: i % SIDE };
   }
 
   // 'no' leaves the rat where it was; otherwise 'move', 'cheese', 'win', or 'caught' by the cat.
   move(id, row, col, now) {
     const rat = this.rats[id];
-    if (!rat || this.winner !== null || now < rat.stunnedUntil) return 'no';
+    if (!rat || this.winner !== null || now < rat.outUntil) return 'no';
     if (Math.abs(rat.row - row) + Math.abs(rat.col - col) !== 1 || !this.floor[at(row, col)]) return 'no';
     if (this.running.some((r) => r.row === row && r.col === col)) return 'no';
 
@@ -83,13 +94,16 @@ export class Match {
       this.caught(rat, now);
       return 'caught';
     }
-    if (row !== this.cheese.row || col !== this.cheese.col) return 'move';
+    const drop = this.drops.findIndex((d) => d.row === row && d.col === col);
+    const main = row === this.cheese.row && col === this.cheese.col;
+    if (drop === -1 && !main) return 'move';
     rat.score += 1;
     if (rat.score === CHEESE_TO_WIN) {
       this.winner = id;
       return 'win';
     }
-    this.cheese = placeCheese(this.floor, this.running, this.random);
+    if (main) this.cheese = placeCheese(this.floor, this.running, this.random, this.drops);
+    else this.drops.splice(drop, 1);
     return 'cheese';
   }
 }

@@ -103,6 +103,7 @@ input::placeholder { color: #857d5e; }
 .pips img { width: 22px; height: 22px; filter: grayscale(1) brightness(0.45); }
 .pips img.is-won { filter: none; }
 .count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 7rem; font-weight: 700; line-height: 1; color: var(--cheese); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; pointer-events: none; }
+.count.is-word { font-size: min(7rem, calc(var(--board) * 0.2)); }
 .result { position: absolute; inset: 0; margin: auto; width: min(92%, 340px); height: fit-content; display: grid; justify-items: center; gap: 10px; padding: 18px; line-height: 1.2; text-align: center; background: var(--sand); border: var(--line) solid var(--ink); }
 .result__rat { width: 96px; height: 96px; }
 .result .btn { width: 100%; }

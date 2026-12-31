@@ -7,23 +7,27 @@ const UNKNOWN_COST = 1.6; // it would rather go a little further by a way it can
 
 export function botStep(match, id) {
   const me = match.rats[id];
-  const goal = at(match.cheese.row, match.cheese.col);
+  const goals = new Set([match.cheese, ...match.drops].map((c) => at(c.row, c.col)));
   const start = at(me.row, me.col);
   const taken = new Set(match.running.filter((r) => r !== me).map((r) => at(r.row, r.col)));
-  const next = search(match, start, goal, taken) ?? search(match, start, goal, new Set());
+  const next = search(match, start, goals, taken) ?? search(match, start, goals, new Set());
   if (next === null || taken.has(next)) return null;
   return { row: Math.floor(next / SIDE), col: next % SIDE };
 }
 
-function search({ floor, seen, cat }, start, goal, taken) {
+function search({ floor, seen, cat }, start, goals, taken) {
   const cost = new Float32Array(SIDE * SIDE).fill(Infinity);
   const from = new Int16Array(SIDE * SIDE).fill(-1);
   const open = new Set([start]);
+  let goal = -1; // whichever cheese is quickest to reach
   cost[start] = 0;
   while (open.size) {
     let here = -1;
     for (const i of open) if (here === -1 || cost[i] < cost[here]) here = i;
-    if (here === goal) break;
+    if (goals.has(here)) {
+      goal = here;
+      break;
+    }
     open.delete(here);
     for (const d of [-SIDE, 1, SIDE, -1]) {
       const to = here + d;
@@ -38,7 +42,7 @@ function search({ floor, seen, cat }, start, goal, taken) {
       open.add(to);
     }
   }
-  if (cost[goal] === Infinity || goal === start) return null;
+  if (goal === -1 || goal === start) return null;
   let step = goal;
   while (from[step] !== start) step = from[step];
   return step;

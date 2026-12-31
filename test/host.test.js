@@ -124,7 +124,7 @@ test('a dropped connection gets its seat, its race and its score back', () => {
   const back = player();
   expect(host.join(back, 'P1', 'token-number-1')).toBe(1);
   expect(json(back, 'race')[0]).toMatchObject({ you: 1, wait: 0 });
-  expect(json(back, 'sync')[0].rats[1]).toEqual([1, SIDE - 3, 2]);
+  expect(json(back, 'sync')[0].rats[1]).toEqual([1, SIDE - 3, 2, 0]);
   host.dropped(1, links[1]); // the old connection's own close, arriving late
   expect(host.seats[1].link).toBe(back);
 });
@@ -173,7 +173,7 @@ test('a full race can be won over the wire', () => {
   expect(json(link, 'room').at(-1)).toMatchObject({ racing: false, seats: [{ wins: 1 }, { wins: 0 }, null, null] });
 });
 
-test('the cat catches a rat that stands still, which goes home with its cheeses', () => {
+test('the cat catches a rat that stands still, which goes home a cheese short', () => {
   const links = [player(), player()];
   room(links, { cat: true });
   go();
@@ -183,8 +183,9 @@ test('the cat catches a rat that stands still, which goes home with its cheeses'
   const pong = setInterval(() => [0, 1].forEach((id) => tell(id, { t: 'pong' })), 3000);
   vi.advanceTimersByTime(8500);
   clearInterval(pong);
-  expect(packets(links[1]).filter((p) => p.type === 'caught')).toEqual([{ type: 'caught', id: 0, row: 1, col: 1, race: 1 }]);
-  expect(match.rats[0]).toMatchObject({ row: CORNERS[0][0], col: CORNERS[0][1], score: 2 });
+  expect(packets(links[1]).filter((p) => p.type === 'caught')).toMatchObject([{ id: 0, row: 1, col: 1, drop: match.drops[0] }]);
+  expect(match.drops).toHaveLength(1);
+  expect(match.rats[0]).toMatchObject({ row: CORNERS[0][0], col: CORNERS[0][1], score: 1 });
 });
 
 test('names are trimmed to something that fits', () => {

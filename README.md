@@ -27,7 +27,7 @@ The rats, walls, cheese and title are the original game's art, packed for the we
 - There is one cheese at a time. Take it and the next one appears somewhere about as far from every rat.
 - You can't walk through walls or other rats.
 - One key press is one square. Hold the key to keep walking.
-- The cat naps, prowls, and chases any rat it gets close to. A caught rat goes back to its corner and keeps its cheeses. Asleep, it's harmless, and you can step over it. The corners are safe, and a rat that keeps walking is faster than the cat.
+- The cat naps, prowls, and chases any rat it gets close to. A caught rat drops a cheese where it was caught, for anyone to take, and sits out in its corner for 3 seconds. With no cheese to drop, it sits out for 5. Asleep, it's harmless, and you can step over it. The corners are safe, and a rat that keeps walking is faster than the cat.
 
 ## How it works
 
