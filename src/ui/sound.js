@@ -36,6 +36,8 @@ export const sounds = {
   go: () => note(660, 0, 0.3),
   cheese: () => [523, 659, 784].forEach((f, i) => note(f, i * 0.07, 0.12)),
   theirs: () => note(300, 0, 0.18, 0.035, 0.7),
+  hiss: () => note(180, 0, 0.35, 0.05, 2.6),
+  caught: () => [440, 330, 220, 147].forEach((f, i) => note(f, i * 0.07, 0.12)),
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.18)),
   lose: () => [392, 330, 262].forEach((f, i) => note(f, i * 0.16, 0.22, 0.04)),
 };

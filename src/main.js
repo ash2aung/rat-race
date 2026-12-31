@@ -2,8 +2,9 @@ import '@fontsource/jersey-15/latin.css';
 import './style.css';
 import { CHEESE_TO_WIN, STEP_MS } from './game/match.js';
 import { RaceView } from './game/view.js';
-import { COUNTDOWN_MS, Host, cleanName } from './net/host.js';
-import { CODE_LENGTH, cleanCode, joinRoom, openRoom } from './net/online.js';
+import { CODE_LENGTH, cleanCode } from './net/code.js';
+import { Host, cleanName } from './net/host.js';
+import { enter } from './net/online.js';
 import { Board, COLOURS, COLOUR_NAMES, loadArt, portrait } from './ui/board.js';
 import { Input } from './ui/input.js';
 import { isMuted, setMuted, sounds } from './ui/sound.js';
@@ -13,14 +14,14 @@ const app = $('app');
 const board = new Board($('board'));
 const input = new Input($('pad'), () => app.dataset.screen === 'race' && $('result').hidden);
 
-let host = null; // the room, if it's running in this browser
-let link = null; // where this player's moves go
-let network = null; // whatever has to be closed on the way out
-let room = null; // the last thing the host said about the room
+let link = null; // where this player's moves and choices go
+let room = null; // the last thing we heard about the room
 let view = null;
 let goAt = 0;
 let nextStep = 0;
 let counted = null;
+let chasing = false;
+let refocus = null; // the seat whose button was just pressed
 
 function screen(name) {
   app.dataset.screen = name;
@@ -53,56 +54,49 @@ function busy(on, message = '') {
   say('menu-status', message);
 }
 
-function hostGame(options) {
-  host = new Host(options);
-  // Straight back into this page, but never in the middle of the host's own work.
-  const mine = { local: true, send: (data) => queueMicrotask(() => hear(data)) };
-  const id = host.join(mine, myName());
-  link = { send: (data) => host?.receive(id, data) };
+// A room in this page, with a bot in every other seat.
+function alone() {
+  const host = new Host();
+  // Straight back into this page, but never in the middle of the room's own work.
+  const mine = { local: true, send: (data) => queueMicrotask(() => link && hear(data)) };
+  link = { send: (data) => host.receive(0, data), close: () => host.close() };
+  host.join(mine, myName());
+  for (const seat of [1, 2, 3]) tell({ t: 'bot', seat, on: true });
+  tell({ t: 'start' });
 }
 
-async function make() {
-  busy(true, 'Setting up a game…');
-  try {
-    const opened = await openRoom((guestLink, name) => {
-      const id = host ? host.join(guestLink, name) : -1;
-      if (id === -1) return null;
-      return { receive: (data) => host?.receive(id, data), leave: () => host?.leave(id) };
-    });
-    network = opened;
-    hostGame({ code: opened.code });
-    busy(false);
-  } catch (error) {
-    busy(false);
-    say('menu-status', error.message, true);
-  }
-}
+const tell = (order) => link?.send(JSON.stringify(order));
 
-async function join(code) {
-  if (code.length !== CODE_LENGTH) return say('menu-status', `A game code is ${CODE_LENGTH} letters.`, true);
-  busy(true, 'Looking for the game…');
+async function online(code) {
+  busy(true, code ? 'Looking for the game…' : 'Setting up a game…');
   try {
-    link = network = await joinRoom(code, myName(), {
+    link = await enter(code, myName(), {
       onData: hear,
-      onLost: () => home('The game closed, or the connection to it dropped.'),
+      onGap: (on) => ($('gap').hidden = !on),
+      onLost: () => home('The connection to the game dropped.'),
     });
-    busy(false, 'Joining…');
+    busy(false);
   } catch (error) {
     busy(false);
     say('menu-status', error.message, true);
   }
+}
+
+function join(code) {
+  if (code.length !== CODE_LENGTH) return say('menu-status', `A game code is ${CODE_LENGTH} letters.`, true);
+  online(code);
 }
 
 function home(message = '') {
-  host?.close();
-  network?.close();
-  host = link = network = room = view = null;
+  link?.close();
+  link = room = view = null;
+  $('gap').hidden = true;
   history.replaceState(null, '', location.pathname);
   screen('menu');
   say('menu-status', message, !!message);
 }
 
-// ---- what the host says
+// ---- what the room says
 
 function hear(data) {
   if (typeof data !== 'string') return hearPacket(data);
@@ -114,23 +108,30 @@ function hear(data) {
   }
   if (message.t === 'room') {
     room = message;
-    if (app.dataset.screen === 'menu') {
+    if (app.dataset.screen === 'menu' && room.code) {
       say('menu-status');
-      if (host && !room.code) return host.start();
+      $('lobby-note').textContent = '';
       screen('lobby');
     }
     showRoom();
   }
   if (message.t === 'race') {
     view = new RaceView(message.you, message.racers, (bytes) => link?.send(bytes));
+    goAt = performance.now() + (message.wait || -1000);
+  }
+  if (message.t === 'sync' && view?.ready) {
+    view.sync(message);
+    board.show(view);
+    showScores();
   }
   if (message.t === 'left' && view) {
-    if (message.bot) view.racers[message.id] = { name: 'Bot', bot: true };
-    else {
-      view.racers[message.id] = null;
-      view.leave(message.id);
-    }
+    view.racers[message.id] = null;
+    view.leave(message.id);
     showScores();
+  }
+  if (message.t === 'alone') {
+    $('lobby-note').textContent = 'Everyone else left, so that race is over.';
+    screen('lobby');
   }
 }
 
@@ -139,7 +140,6 @@ function hearPacket(bytes) {
   if (!packet) return;
   if (packet.type === 'start') {
     board.show(view);
-    goAt = performance.now() + COUNTDOWN_MS;
     counted = null;
     $('result').hidden = true;
     input.clear();
@@ -147,6 +147,12 @@ function hearPacket(bytes) {
     screen('race');
   }
   if (packet.type === 'cheese') (packet.id === view.you ? sounds.cheese : sounds.theirs)();
+  if (packet.type === 'cat' && packet.mode === 'chase' && !chasing) sounds.hiss();
+  if (packet.type === 'cat') chasing = packet.mode === 'chase';
+  if (packet.type === 'caught') {
+    sounds.caught();
+    if (packet.id === view.you) input.clear();
+  }
   if (packet.type === 'cheese' || packet.type === 'win') showScores();
   if (packet.type === 'win') showResult(packet.id);
 }
@@ -155,24 +161,41 @@ function hearPacket(bytes) {
 
 function showRoom() {
   if (!room) return;
+  const leading = room.you === room.leader;
+  const filled = room.seats.filter(Boolean).length;
   $('lobby-code').textContent = room.code ?? '';
   $('seats').replaceChildren(
     ...room.seats.map((seat, id) => {
       const item = el('li', seat ? 'seat' : 'seat is-empty');
       const rat = el('canvas');
       portrait(rat, id);
-      const name = seat ? seat.name + (id === room.you ? ' (you)' : '') : room.bots ? 'Bot' : 'Empty';
-      item.append(rat, el('b', '', name), el('span', '', seat?.wins ? `${seat.wins} won` : ''));
+      const name = !seat ? 'Empty' : seat.bot ? `${COLOUR_NAMES[id]} bot` : seat.name + (id === room.you ? ' (you)' : '');
+      item.append(rat, el('b', '', name));
+      const note = seat?.away ? 'reconnecting…' : seat?.wins ? `${seat.wins} won` : '';
+      if (note) item.append(el('span', '', note));
+      if (leading && !room.racing && (!seat || seat.bot)) {
+        const button = el('button', 'btn btn--small', seat ? 'Remove' : 'Add a bot');
+        button.setAttribute('aria-label', seat ? `Remove the ${COLOUR_NAMES[id].toLowerCase()} bot` : `Add a bot as ${COLOUR_NAMES[id].toLowerCase()}`);
+        button.dataset.seat = id;
+        button.addEventListener('click', () => {
+          tell({ t: 'bot', seat: id, on: !seat });
+          refocus = id;
+        });
+        item.append(button);
+      }
       return item;
     }),
   );
-  $('bots').checked = room.bots;
-  $('bots-row').hidden = $('start').hidden = !host;
-  $('start').disabled = $('again').disabled = !host?.canStart;
-  const waiting = room.racing ? 'A race is on. You run in the next one.' : 'Waiting for the host to start.';
-  say('lobby-status', host ? (host.canStart || room.racing ? '' : 'You need one more player, or bots.') : waiting);
-  $('again').hidden = !host;
-  say('result-status', host ? '' : 'Waiting for the host to start another.');
+  if (refocus !== null) $('seats').querySelector(`[data-seat='${refocus}']`)?.focus();
+  refocus = null;
+  $('cat').checked = room.cat;
+  $('cat').disabled = !leading || room.racing;
+  $('start').hidden = $('again').hidden = !leading;
+  $('start').disabled = $('again').disabled = room.racing || filled < 2;
+  $('start').textContent = filled < 2 ? 'Start the race' : `Start with ${filled} rats`;
+  const boss = room.seats[room.leader]?.name;
+  say('lobby-status', room.racing ? 'A race is on. You run in the next one.' : !leading ? `Waiting for ${boss} to start.` : filled < 2 ? 'Wait for someone to join, or add a bot.' : '');
+  say('result-status', leading ? '' : `Waiting for ${boss} to start another.`);
 }
 
 function showScores() {
@@ -212,7 +235,7 @@ function showResult(id) {
   $('result').hidden = false;
   showRoom();
   // Not at once: a key held at the finish shouldn't press it.
-  setTimeout(() => !$('result').hidden && host && $('again').focus({ preventScroll: true }), 600);
+  setTimeout(() => !$('result').hidden && !$('again').hidden && $('again').focus({ preventScroll: true }), 600);
 }
 
 function resize() {
@@ -237,8 +260,9 @@ function frame(now) {
       $('count').textContent = count;
       if (count) sounds[count === 'Go!' ? 'go' : 'count']();
     }
-    if (left <= 0 && now >= nextStep && view.winner === null && input.step((dir) => view.step(dir))) {
-      nextStep = Math.max(nextStep + STEP_MS, now + STEP_MS / 2);
+    if (left <= 0 && now >= nextStep && view.winner === null && input.step(now, (dir, turn) => view.step(dir, turn))) {
+      // Kept to the beat while walking, whatever the screen's own rate.
+      nextStep = (now - nextStep < STEP_MS / 4 ? nextStep : now) + STEP_MS;
     }
     board.draw(now, dt);
   }
@@ -247,16 +271,19 @@ function frame(now) {
 
 // ---- controls
 
-$('make').addEventListener('click', make);
-$('solo').addEventListener('click', () => hostGame({}));
+$('make').addEventListener('click', () => online(null));
+$('solo').addEventListener('click', alone);
 $('name-form').addEventListener('submit', (e) => e.preventDefault());
 $('join-form').addEventListener('submit', (e) => {
   e.preventDefault();
   join(cleanCode($('code').value));
 });
-$('start').addEventListener('click', () => host?.start());
-$('again').addEventListener('click', () => host?.start());
-$('bots').addEventListener('change', (e) => host?.setBots(e.target.checked));
+$('start').addEventListener('click', () => {
+  $('lobby-note').textContent = '';
+  tell({ t: 'start' });
+});
+$('again').addEventListener('click', () => tell({ t: 'start' }));
+$('cat').addEventListener('change', (e) => tell({ t: 'cat', on: e.target.checked }));
 $('to-lobby').addEventListener('click', () => (room?.code ? screen('lobby') : home()));
 for (const button of document.querySelectorAll('.leave')) button.addEventListener('click', () => home());
 $('share').addEventListener('click', async () => {
@@ -279,14 +306,12 @@ $('mute').addEventListener('click', () => {
   showMute();
 });
 // Closing the tab tells the others, so nobody waits for a rat that isn't coming.
-addEventListener('pagehide', () => {
-  host?.close();
-  network?.close();
-});
+addEventListener('pagehide', () => link?.close());
 addEventListener('pageshow', (e) => e.persisted && location.reload());
 addEventListener('resize', () => app.dataset.screen === 'race' && resize());
 
 window.__ratRace = () => view; // for test/four-players.mjs
+window.__ratRaceDrop = () => link?.drop?.();
 
 showMute();
 $('name').value = localStorage.getItem('rat-race:name') ?? '';

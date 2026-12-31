@@ -1,40 +1,68 @@
-// The room, run in the browser of whoever made it. Everyone else is a link to send to; the host's
-// own player is one too, so nobody is a special case and playing alone needs no network at all.
+// A room: who's in it, and the race they're running. On Cloudflare each game code has one of these
+// (server/worker.js). Playing alone, it runs in the page. Either way a player is a link to send to,
+// and everything a player does arrives through receive().
 import { botPause, botStep } from '../game/bot.js';
 import { Match } from '../game/match.js';
-import { decode, encodeCheese, encodeMove, encodeStart, encodeWin } from '../game/protocol.js';
+import { decode, encodeCat, encodeCaught, encodeCheese, encodeMove, encodeStart, encodeWin } from '../game/protocol.js';
 
 export const SEATS = 4;
 export const COUNTDOWN_MS = 3000;
-const QUIET_MS = 12000; // a guest this quiet has gone
-const PING_MS = 2500;
+const PING_MS = 4000;
+const QUIET_MS = 15000; // a player this quiet has lost the connection
+// A seat waits this long for its player to come back: a phone hangs up when you switch to another
+// app to send someone the code.
+const AWAY_MS = 90000;
+const AWAY_RACING_MS = 15000;
+const IDLE_MS = 30 * 60000; // a room nobody has touched
 
 export const cleanName = (name) =>
   (typeof name === 'string' ? name : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 12) || 'Rat';
 
 export class Host {
-  constructor({ code = null, bots = true, now = () => performance.now(), random = Math.random, matchOptions = {} } = {}) {
-    Object.assign(this, { code, bots, now, random, matchOptions });
-    this.seats = Array(SEATS).fill(null);
+  constructor({ code = null, now = () => performance.now(), random = Math.random, matchOptions = {}, onEmpty = () => {} } = {}) {
+    Object.assign(this, { code, now, random, matchOptions, onEmpty });
+    this.seats = Array(SEATS).fill(null); // { name, bot } or { name, token, link, heard, away, racing, since }
     this.wins = Array(SEATS).fill(0);
+    this.leader = -1; // who can start races: whoever has been here longest
+    this.cat = true;
     this.match = null;
     this.raceNumber = 0;
-    this.botTimers = new Map();
-    this.lastPing = now();
+    this.joins = 0;
+    this.timers = new Map();
+    this.lastPing = this.touched = now();
     this.pinger = setInterval(() => this.ping(), PING_MS);
   }
 
-  // Seats a player and returns their number, or -1 if there's no room.
-  join(link, name) {
-    const id = this.seats.indexOf(null);
-    if (id === -1) {
-      link.send(JSON.stringify({ t: 'full' }));
-      return -1;
+  // Seats a player and returns their number, or -1 if there's no room. Someone new takes an empty
+  // seat, or else a bot's. Someone who lost the connection gets their own seat back.
+  join(link, name, token = null) {
+    const mine = token ? this.seats.findIndex((seat) => seat && !seat.bot && seat.token === token) : -1;
+    if (mine !== -1) {
+      const seat = this.seats[mine];
+      seat.link?.close?.();
+      Object.assign(seat, { link, away: null, heard: this.now() });
+      this.tellRoom();
+      if (this.match && seat.racing) this.sendRace(mine);
+      return mine;
     }
-    this.seats[id] = { name: cleanName(name), link, heard: this.now(), racing: false };
+    let id = this.seats.indexOf(null);
+    if (id === -1) id = this.seats.findIndex((seat) => seat.bot);
+    if (id === -1) return -1;
+    this.seats[id] = { name: cleanName(name), token, link, heard: this.now(), away: null, racing: false, since: this.joins++ };
     this.wins[id] = 0;
+    this.touched = this.now();
+    if (this.leader === -1) this.leader = id;
     this.tellRoom();
     return id;
+  }
+
+  // The connection dropped. The seat waits; see ping().
+  dropped(id, link) {
+    const seat = this.seats[id];
+    if (!seat || seat.link !== link) return;
+    seat.link = null;
+    seat.away = this.now();
+    this.tellRoom();
   }
 
   leave(id) {
@@ -42,68 +70,129 @@ export class Host {
     if (!seat) return;
     this.seats[id] = null;
     this.wins[id] = 0;
+    const people = this.seats.flatMap((s, i) => (s && !s.bot ? [i] : []));
+    if (!people.length) {
+      this.close();
+      return this.onEmpty();
+    }
+    if (id === this.leader) this.leader = people.reduce((a, b) => (this.seats[a].since < this.seats[b].since ? a : b));
     if (this.match && seat.racing) {
-      if (this.bots) this.driveBot(id);
-      else this.match.leave(id);
-      this.toRacers(JSON.stringify({ t: 'left', id, bot: this.bots }));
+      this.match.leave(id);
+      this.toRacers(JSON.stringify({ t: 'left', id }));
+      if (this.match.running.length < 2) {
+        this.toRacers('{"t":"alone"}');
+        this.finish();
+        return;
+      }
     }
     this.tellRoom();
   }
 
-  setBots(on) {
-    if (this.match) return;
-    this.bots = !!on;
-    this.tellRoom();
-  }
-
   get canStart() {
-    return !this.match && (this.bots || this.seats.filter(Boolean).length > 1);
+    return !this.match && this.seats.filter(Boolean).length > 1;
   }
 
-  start() {
-    if (!this.canStart) return;
-    this.raceNumber += 1;
-    const racers = this.seats.map((seat) => (seat ? { name: seat.name } : this.bots ? { name: 'Bot', bot: true } : null));
-    this.match = new Match(racers.map(Boolean), { random: this.random, ...this.matchOptions });
-    this.startsAt = this.now() + COUNTDOWN_MS;
-    const start = encodeStart(this.match.floor, this.match.cheese, this.raceNumber);
-    this.seats.forEach((seat, you) => {
-      if (!seat) return;
-      seat.racing = true;
-      seat.link.send(JSON.stringify({ t: 'race', you, racers }));
-      seat.link.send(start);
-    });
-    racers.forEach((racer, id) => racer?.bot && this.driveBot(id, COUNTDOWN_MS));
-    this.tellRoom();
-  }
-
-  driveBot(id, wait = 0) {
-    this.botTimers.set(id, setTimeout(() => {
-      if (!this.match) return;
-      const step = botStep(this.match, id);
-      if (step) this.play(id, step.row, step.col);
-      if (this.match) this.driveBot(id);
-    }, wait + botPause(this.random)));
-  }
-
-  // Anything a seated player's browser sends. None of it is trusted.
+  // Anything a player's browser sends. None of it is trusted.
   receive(id, data) {
     const seat = this.seats[id];
-    if (!seat) return;
+    if (!seat || seat.bot) return;
     seat.heard = this.now();
-    if (typeof data === 'string') return;
+    if (typeof data === 'string') return this.order(id, data);
     const packet = decode(data);
     if (packet?.type !== 'move' || packet.id !== id || !seat.racing || !this.match) return;
     if (packet.race !== (this.raceNumber & 1)) return;
     this.play(id, packet.row, packet.col);
   }
 
+  order(id, text) {
+    let order;
+    try {
+      order = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (order?.t === 'pong') return;
+    this.touched = this.now();
+    if (order?.t === 'bye') return this.leave(id);
+    if (id !== this.leader || this.match) return;
+    if (order?.t === 'start') return this.start();
+    if (order?.t === 'cat') this.cat = !!order.on;
+    if (order?.t === 'bot' && Number.isInteger(order.seat) && order.seat >= 0 && order.seat < SEATS) {
+      const seat = this.seats[order.seat];
+      if (seat && !seat.bot) return;
+      this.seats[order.seat] = order.on ? { name: 'Bot', bot: true, racing: false } : null;
+      this.wins[order.seat] = 0;
+    }
+    this.tellRoom();
+  }
+
+  start() {
+    if (!this.canStart) return;
+    this.raceNumber += 1;
+    this.racers = this.seats.map((seat) => seat && { name: seat.name, ...(seat.bot && { bot: true }) });
+    this.match = new Match(this.racers.map(Boolean), { random: this.random, cat: this.cat, ...this.matchOptions });
+    this.startsAt = this.now() + COUNTDOWN_MS;
+    this.opening = encodeStart(this.match.floor, this.match.cheese, this.raceNumber);
+    this.seats.forEach((seat, id) => {
+      if (!seat) return;
+      seat.racing = true;
+      if (seat.bot) this.driveBot(id, COUNTDOWN_MS);
+      else this.sendRace(id);
+    });
+    if (this.match.cat) this.driveCat(COUNTDOWN_MS);
+    this.tellRoom();
+  }
+
+  // The race from the start, then what has changed since.
+  sendRace(id) {
+    const { match, raceNumber } = this;
+    const link = this.seats[id].link;
+    if (!link) return;
+    const wait = Math.max(0, Math.round(this.startsAt - this.now()));
+    link.send(JSON.stringify({ t: 'race', you: id, racers: this.racers.map((r, i) => match.rats[i] && r), wait }));
+    link.send(encodeStart(match.floor, match.cheese, raceNumber));
+    if (match.cat) link.send(encodeCat(match.cat, raceNumber));
+    if (!wait) {
+      const rats = match.rats.map((r) => r && [r.row, r.col, r.score]);
+      link.send(JSON.stringify({ t: 'sync', rats, seen: match.seen.join('') }));
+    }
+  }
+
+  driveBot(id, wait = 0) {
+    this.timers.set(id, setTimeout(() => {
+      if (!this.match) return;
+      const step = this.now() < this.match.rats[id].stunnedUntil ? null : botStep(this.match, id);
+      if (step) this.play(id, step.row, step.col);
+      if (this.match) this.driveBot(id);
+    }, wait + botPause(this.random)));
+  }
+
+  driveCat(wait) {
+    this.timers.set('cat', setTimeout(() => {
+      if (!this.match) return;
+      const { wait: next, caught } = this.match.catTurn(this.now());
+      this.toRacers(encodeCat(this.match.cat, this.raceNumber));
+      if (caught !== null) this.tellCaught(caught);
+      this.driveCat(next);
+    }, wait));
+  }
+
+  tellCaught(id) {
+    const { row, col } = this.match.rats[id];
+    this.toRacers(encodeCaught(id, row, col, this.raceNumber));
+  }
+
   play(id, row, col) {
     const { match, raceNumber } = this;
     const result = this.now() < this.startsAt ? 'no' : match.move(id, row, col, this.now());
-    if (result === 'no') {
+    if (result === 'caught') {
+      this.toRacers(encodeCat(match.cat, raceNumber));
+      this.tellCaught(id);
+    }
+    if (result === 'no' || result === 'caught') {
+      // Every move is answered, with where the rat is now.
       const rat = match.rats[id];
-      if (rat) this.seats[id]?.link.send(encodeMove(id, rat.row, rat.col, raceNumber));
+      if (rat) this.seats[id]?.link?.send(encodeMove(id, rat.row, rat.col, raceNumber));
     } else if (result === 'move') {
       this.toRacers(encodeMove(id, row, col, raceNumber));
     } else if (result === 'cheese') {
@@ -117,34 +206,45 @@ export class Host {
 
   finish() {
     this.match = null;
-    this.botTimers.forEach(clearTimeout);
-    this.botTimers.clear();
+    this.touched = this.now();
+    this.timers.forEach(clearTimeout);
+    this.timers.clear();
     this.seats.forEach((seat) => seat && (seat.racing = false));
     this.tellRoom();
   }
 
   toRacers(data) {
-    this.seats.forEach((seat) => seat?.racing && seat.link.send(data));
+    this.seats.forEach((seat) => seat?.racing && seat.link?.send(data));
   }
 
   tellRoom() {
-    const seats = this.seats.map((seat, id) => seat && { name: seat.name, wins: this.wins[id] });
+    const seats = this.seats.map((seat, id) => seat && { name: seat.name, wins: this.wins[id], bot: !!seat.bot, away: !!seat.away });
+    const { code, leader, cat } = this;
     this.seats.forEach((seat, you) =>
-      seat?.link.send(JSON.stringify({ t: 'room', code: this.code, you, seats, bots: this.bots, racing: !!this.match })),
+      seat?.link?.send(JSON.stringify({ t: 'room', code, you, leader, seats, cat, racing: !!this.match })),
     );
   }
 
   ping() {
     const now = this.now();
-    // If this page was asleep, the silence was ours: start listening afresh.
+    // If this was asleep, the silence was ours: start listening afresh.
     const slept = now - this.lastPing > PING_MS * 2;
     this.lastPing = now;
+    if (this.code && now - this.touched > IDLE_MS && !this.match) {
+      this.close();
+      return this.onEmpty();
+    }
     this.seats.forEach((seat, id) => {
-      if (!seat || seat.link.local) return;
+      if (!seat || seat.bot || seat.link?.local) return;
+      if (seat.away !== null) {
+        if (now - seat.away > (this.match && seat.racing ? AWAY_RACING_MS : AWAY_MS)) this.leave(id);
+        return;
+      }
       if (slept) seat.heard = now;
       if (now - seat.heard > QUIET_MS) {
-        seat.link.close?.();
-        this.leave(id);
+        const { link } = seat;
+        this.dropped(id, link);
+        link.close?.();
       } else {
         seat.link.send('{"t":"ping"}');
       }
@@ -153,9 +253,10 @@ export class Host {
 
   close() {
     clearInterval(this.pinger);
-    this.botTimers.forEach(clearTimeout);
+    this.timers.forEach(clearTimeout);
     this.match = null;
-    this.seats.forEach((seat) => seat?.link.close?.());
+    const links = this.seats.flatMap((seat) => seat?.link ?? []);
     this.seats.fill(null);
+    links.forEach((link) => link.close?.());
   }
 }

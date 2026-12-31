@@ -2,6 +2,7 @@
 // uncovered, takes the rest for open floor, and thinks again after every step.
 import { SIDE, at } from './maze.js';
 
+const CAT_REACH = 4; // it keeps this far from the cat if it can
 const UNKNOWN_COST = 1.6; // it would rather go a little further by a way it can see
 
 export function botStep(match, id) {
@@ -14,7 +15,7 @@ export function botStep(match, id) {
   return { row: Math.floor(next / SIDE), col: next % SIDE };
 }
 
-function search({ floor, seen }, start, goal, taken) {
+function search({ floor, seen, cat }, start, goal, taken) {
   const cost = new Float32Array(SIDE * SIDE).fill(Infinity);
   const from = new Int16Array(SIDE * SIDE).fill(-1);
   const open = new Set([start]);
@@ -29,7 +30,8 @@ function search({ floor, seen }, start, goal, taken) {
       const [r, c] = [Math.floor(to / SIDE), to % SIDE];
       if (r < 1 || c < 1 || r > SIDE - 2 || c > SIDE - 2 || taken.has(to)) continue;
       if (seen[to] && !floor[to]) continue;
-      const total = cost[here] + (seen[to] ? 1 : UNKNOWN_COST);
+      const near = cat && cat.mode !== 'nap' ? CAT_REACH + 1 - Math.abs(cat.row - r) - Math.abs(cat.col - c) : 0;
+      const total = cost[here] + (seen[to] ? 1 : UNKNOWN_COST) + (near > 0 ? near * 4 : 0);
       if (total >= cost[to]) continue;
       cost[to] = total;
       from[to] = here;
@@ -43,4 +45,4 @@ function search({ floor, seen }, start, goal, taken) {
 }
 
 // Slower than a player holding a key, with a pause for thought now and then.
-export const botPause = (random = Math.random) => 290 + random() * 80 + (random() < 0.08 ? 400 : 0);
+export const botPause = (random = Math.random) => 400 + random() * 80 + (random() < 0.08 ? 400 : 0);

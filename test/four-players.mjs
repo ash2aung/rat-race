@@ -1,15 +1,23 @@
-// Four separate browsers make, join and finish a race over the real network.
+// Four separate browsers make, join and finish a race through the real server.
 //
-//   npm run build && npm run test:online [-- --url https://ash2aung.me/rat-race/]
+//   npm run test:online                                             (this computer, server included)
+//   npm run test:online -- --url https://ash2aung.me/rat-race/      (the live game)
 import { mkdirSync } from 'node:fs';
-import { preview } from 'vite';
+import { spawn } from 'node:child_process';
+import { build, preview } from 'vite';
 import { chromium, devices } from 'playwright';
 
 const args = process.argv.slice(2);
 let url = args.includes('--url') ? args[args.indexOf('--url') + 1] : null;
 let server;
+let rooms;
 if (!url) {
-  server = await preview({ preview: { port: 4391, strictPort: true } });
+  process.env.VITE_SERVER = 'ws://localhost:8791';
+  await build({ logLevel: 'error', build: { outDir: 'shots/dist' } });
+  rooms = spawn('npx', ['wrangler', 'dev', '--port', '8791', '--var', 'ORIGINS:http://localhost:4391'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  rooms.stderr.on('data', (d) => /error/i.test(d) && process.stderr.write(d));
+  for (let i = 0; i < 60 && !(await fetch('http://localhost:8791/').catch(() => null)); i++) await new Promise((r) => setTimeout(r, 250));
+  server = await preview({ build: { outDir: 'shots/dist' }, preview: { port: 4391, strictPort: true } });
   url = 'http://localhost:4391/rat-race/';
 }
 mkdirSync('shots', { recursive: true });
@@ -55,6 +63,10 @@ try {
   await fifth.waitForFunction(() => /four players/.test(document.querySelector('#menu-status').textContent), null, { timeout: 12000 });
   console.log('a fifth player is turned away');
 
+  // The host may remove bots, never people, and a guest may do neither.
+  if (await host.locator('#seats button').count()) throw new Error('a person was offered for removal');
+  if (await guests[0].locator('#seats button').count()) throw new Error('a guest was offered the bot buttons');
+
   await host.click('#start');
   const all = [host, ...guests];
   await Promise.all(all.map((p) => p.waitForSelector('.race:not([hidden])')));
@@ -84,27 +96,40 @@ try {
   await host.screenshot({ path: 'shots/race.png' });
   await guests[2].screenshot({ path: 'shots/race-phone.png' });
 
-  await guests[0].close({ runBeforeUnload: false });
-  await host.waitForFunction(() => /bot/.test(document.querySelector('#scores').textContent), null, { timeout: 12000 });
-  console.log('a player who leaves is replaced by a bot');
-  await host.waitForSelector('#result:not([hidden])', { timeout: 60000 });
-  await guests[1].waitForSelector('#result:not([hidden])', { timeout: 5000 });
-  await host.waitForTimeout(300);
-  await host.screenshot({ path: 'shots/result.png' });
-  await guests[2].screenshot({ path: 'shots/result-phone.png' });
-  console.log('finished:', await host.textContent('#result-title'));
+  // One drops off the network and comes back to the same seat.
+  await guests[1].context().setOffline(true);
+  await guests[1].evaluate(() => window.__ratRaceDrop());
+  await guests[1].waitForSelector('#gap:not([hidden])', { timeout: 5000 });
+  await host.waitForTimeout(1500);
+  await guests[1].context().setOffline(false);
+  await guests[1].waitForSelector('#gap', { state: 'hidden', timeout: 8000 });
+  await guests[1].waitForTimeout(500);
+  const [mine, theirs] = await Promise.all([host, guests[1]].map((p) => p.evaluate(() => JSON.stringify(window.__ratRace().rats.map((r) => r && [r.row, r.col, r.score])))));
+  if (mine !== theirs) throw new Error(`came back to a different race\n${mine}\n${theirs}`);
+  console.log('a dropped player gets back into the same race');
 
-  await host.click('#again');
-  await guests[1].waitForSelector('#result', { state: 'hidden' });
-  console.log('a second race starts for everyone');
+  await guests[0].close();
+  await host.waitForFunction(() => document.querySelectorAll('.score').length === 3, null, { timeout: 8000 });
+  console.log('the race goes on without a player who leaves');
   await host.click('.race .leave');
-  await guests[1].waitForSelector('.menu:not([hidden])', { timeout: 12000 });
-  console.log('guests hear that the host left:', await guests[1].textContent('#menu-status'));
+  await guests[1].waitForTimeout(500);
+  await guests[2].click('.race .leave');
+  await guests[1].waitForSelector('.lobby:not([hidden])', { timeout: 8000 });
+  console.log('the last one is told:', await guests[1].textContent('#lobby-note'));
+
+  // They lead the room now, and can race a bot.
+  await guests[1].click(`#seats [data-seat='0']`);
+  await guests[1].screenshot({ path: 'shots/lobby-bot.png' });
+  await guests[1].click('#start');
+  await guests[1].waitForSelector('#result:not([hidden])', { timeout: 150000 });
+  await guests[1].waitForTimeout(300);
+  await guests[1].screenshot({ path: 'shots/result.png' });
+  console.log('then races a bot:', await guests[1].textContent('#result-title'));
 
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('OK');
 } finally {
   await browser.close();
-  await server?.close();
+  if (rooms) process.kill(-rooms.pid);
 }
 process.exit(0);

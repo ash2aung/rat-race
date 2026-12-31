@@ -1,8 +1,21 @@
 // One race, as a player sees it. Your own steps show at once; the host's answers settle them.
 import { CORNERS, SIDE, at } from './maze.js';
+import { STUN_MS } from './match.js';
 import { decode, encodeMove } from './protocol.js';
 
 const LOST_MS = 2000; // a step unanswered this long never arrived
+
+function face(thing, row, col) {
+  if (row !== thing.row) thing.facing = row > thing.row ? 'down' : 'up';
+  else if (col !== thing.col) thing.facing = col > thing.col ? 'right' : 'left';
+}
+
+// Moves something to a square, facing the way it went.
+function turn(thing, row, col) {
+  face(thing, row, col);
+  thing.row = row;
+  thing.col = col;
+}
 
 export class RaceView {
   constructor(you, racers, send) {
@@ -23,19 +36,32 @@ export class RaceView {
       this.seen = new Uint8Array(SIDE * SIDE);
       this.pending = [];
       this.winner = null;
+      this.cat = null;
       this.rats = this.racers.map((racer, id) => {
         if (!racer) return null;
         const [row, col] = CORNERS[id];
-        return { id, row, col, score: 0, facing: row === 1 ? 'down' : 'up', shown: { row, col } };
+        return { id, row, col, score: 0, facing: row === 1 ? 'down' : 'up', shown: { row, col }, caughtAt: -Infinity };
       });
       this.rats.forEach((rat) => rat && this.look(rat.row, rat.col));
       this.ready = true;
       return p;
     }
-    const rat = this.ready && p.race === this.race ? this.rats[p.id] : null;
+    if (!this.ready || p.race !== this.race) return null;
+    if (p.type === 'cat') {
+      this.cat ??= { row: p.row, col: p.col, facing: 'down', shown: { row: p.row, col: p.col } };
+      turn(this.cat, p.row, p.col);
+      this.cat.mode = p.mode;
+      return p;
+    }
+    const rat = this.rats[p.id];
     if (!rat) return null;
+    if (p.type === 'caught') {
+      Object.assign(rat, { row: p.row, col: p.col, facing: 'down', shown: { row: p.row, col: p.col }, caughtAt: performance.now() });
+      this.look(p.row, p.col);
+      return p;
+    }
     this.put(rat, p.row, p.col);
-    if (p.type !== 'move') rat.score += 1;
+    if (p.type === 'cheese' || p.type === 'win') rat.score += 1;
     if (p.type === 'cheese') this.cheese = p.cheese;
     if (p.type === 'win') this.winner = p.id;
 
@@ -51,15 +77,23 @@ export class RaceView {
   }
 
   put(rat, row, col) {
-    if (row !== rat.row) rat.facing = row > rat.row ? 'down' : 'up';
-    else if (col !== rat.col) rat.facing = col > rat.col ? 'right' : 'left';
-    rat.row = row;
-    rat.col = col;
+    turn(rat, row, col);
     this.look(row, col);
   }
 
   look(row, col) {
     for (let r = row - 1; r <= row + 1; r++) for (let c = col - 1; c <= col + 1; c++) this.seen[at(r, c)] = 1;
+  }
+
+  // Catches up with a race already under way: coming back after the connection dropped.
+  sync({ rats, seen }) {
+    this.seen = Uint8Array.from(seen, Number);
+    rats.forEach((now, id) => {
+      const rat = this.rats[id];
+      if (!now || !rat) return this.leave(id);
+      const [row, col, score] = now;
+      Object.assign(rat, { row, col, score, shown: { row, col } });
+    });
   }
 
   leave(id) {
@@ -74,12 +108,15 @@ export class RaceView {
     );
   }
 
-  // True if you moved. Walking into something only turns you to face it.
-  step([dr, dc]) {
+  // True if you moved. If you couldn't, turn says whether to face that way anyway.
+  step([dr, dc], turn = false) {
     const rat = this.rats[this.you];
-    if (!rat || this.winner !== null) return false;
+    if (!rat || this.winner !== null || performance.now() < rat.caughtAt + STUN_MS) return false;
     const [row, col] = [rat.row + dr, rat.col + dc];
-    if (!this.canEnter(rat, row, col)) return false;
+    if (!this.canEnter(rat, row, col)) {
+      if (turn) face(rat, row, col);
+      return false;
+    }
     this.put(rat, row, col);
     this.pending.push({ row, col, at: performance.now() });
     this.send(encodeMove(this.you, row, col, this.race));

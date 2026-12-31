@@ -1,11 +1,14 @@
 // Draws the maze with the original game's art.
 import { SIDE, at, wallShape } from '../game/maze.js';
-import { STEP_MS } from '../game/match.js';
+import { STEP_MS, STUN_MS } from '../game/match.js';
 
 const CELL = 32;
 const UP = 4; // the art is held at 4x, so it stays crisp at whatever size the board comes out
 const FLOOR_TILE = 16;
 const RAT = 1.6; // a rat's box, in squares
+const CAT = 2.1;
+const ASLEEP = 9;
+const CAT_STEP_MS = 330;
 const FEET = 27 / 32; // where its feet are in that box
 const WALK = { down: [0, 1, 2, 1], up: [3, 4, 5, 4], left: [6, 7, 8, 7], right: [6, 7, 8, 7] };
 const STAND = { down: 1, up: 4, left: 6, right: 6 };
@@ -29,16 +32,16 @@ async function load(name) {
 
 let art;
 export const loadArt = async () => {
-  const [rats, tiles, cheese] = await Promise.all(['rats', 'tiles', 'cheese'].map(load));
-  art = { rats, tiles, cheese };
+  const [rats, tiles, cheese, cat] = await Promise.all(['rats', 'tiles', 'cheese', 'cat'].map(load));
+  art = { rats, tiles, cheese, cat };
 };
 
-function drawRat(ctx, id, frame, flip, x, y, size) {
+function drawSprite(ctx, sheet, row, frame, flip, x, y, size) {
   ctx.save();
   ctx.translate(x, y);
   if (flip) ctx.scale(-1, 1);
   const cell = CELL * UP;
-  ctx.drawImage(art.rats, frame * cell, id * cell, cell, cell, -size / 2, -size * FEET, size, size);
+  ctx.drawImage(sheet, frame * cell, row * cell, cell, cell, -size / 2, -size * FEET, size, size);
   ctx.restore();
 }
 
@@ -47,7 +50,7 @@ export function portrait(canvas, id, frame = 1) {
   canvas.width = canvas.height = CELL * UP;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  drawRat(ctx, id, frame, false, canvas.width / 2, canvas.height * FEET, canvas.width);
+  drawSprite(ctx, art.rats, id, frame, false, canvas.width / 2, canvas.height * FEET, canvas.width);
 }
 
 export class Board {
@@ -109,29 +112,68 @@ export class Board {
     ctx.fillRect(cheese.col * s, cheese.row * s, s, s);
     ctx.drawImage(art.cheese, cheese.col * s + (s - c) / 2, cheese.row * s + (s - c) / 2 + bob, c, c);
 
-    for (const rat of view.rats.filter(Boolean).sort((a, b) => a.shown.row - b.shown.row)) {
-      const moving = this.glide(rat, dt);
-      const frames = WALK[rat.facing];
-      const frame = moving ? frames[Math.floor(time / 75) % frames.length] : STAND[rat.facing];
-      const x = (rat.shown.col + 0.5) * s;
-      const y = (rat.shown.row + 0.94) * s;
-      ctx.fillStyle = COLOURS[rat.id];
-      ctx.globalAlpha = 0.55;
-      ctx.beginPath();
-      ctx.ellipse(x, y, s * 0.44, s * 0.17, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      drawRat(ctx, rat.id, frame, rat.facing === 'right', x, y, s * RAT);
-      if (rat.id === view.you) this.pointer(x, y - s * RAT * 0.72 + bob, s * 0.2);
+    const cast = [view.cat, ...view.rats].filter(Boolean).sort((a, z) => a.shown.row - z.shown.row);
+    for (const one of cast) {
+      if (one === view.cat) this.drawCat(one, time, dt);
+      else this.drawRat(one, time, dt, bob);
     }
   }
 
-  // Slides a rat towards its square, faster if it has fallen behind.
-  glide(rat, dt) {
+  // How something with these walking frames looks right now, and where its feet are.
+  pose(thing, time, dt, stepMs) {
+    const moving = this.glide(thing, dt, stepMs);
+    const frames = WALK[thing.facing];
+    return {
+      frame: moving ? frames[Math.floor(time / 75) % frames.length] : STAND[thing.facing],
+      x: (thing.shown.col + 0.5) * this.square,
+      y: (thing.shown.row + 0.94) * this.square,
+    };
+  }
+
+  drawRat(rat, time, dt, bob) {
+    const { ctx, view, square: s } = this;
+    const { frame, x, y } = this.pose(rat, time, dt, STEP_MS);
+    const stunned = time < rat.caughtAt + STUN_MS;
+    this.shadow(x, y, s * 0.44, COLOURS[rat.id], 0.55);
+    if (!stunned || Math.floor(time / 90) % 2) drawSprite(ctx, art.rats, rat.id, frame, rat.facing === 'right', x, y, s * RAT);
+    if (rat.id === view.you) this.pointer(x, y - s * RAT * 0.72 + bob, s * 0.2);
+  }
+
+  drawCat(cat, time, dt) {
+    const { ctx, square: s } = this;
+    const { frame, x, y } = this.pose(cat, time, dt, CAT_STEP_MS);
+    const asleep = cat.mode === 'nap';
+    this.shadow(x, y, s * 0.62, '#000', 0.4);
+    drawSprite(ctx, art.cat, 0, asleep ? ASLEEP : frame, !asleep && cat.facing === 'right', x, y, s * CAT);
+    if (cat.mode === 'prowl') return;
+    ctx.font = `${s * (asleep ? 0.8 : 1.3)}px 'Jersey 15'`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = s * 0.2;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#000';
+    ctx.fillStyle = asleep ? '#fff' : '#ff5a4a';
+    const up = y - s * (asleep ? 1.1 + ((time / 900) % 1) * 0.4 : 1.75);
+    const text = asleep ? 'z' : '!';
+    ctx.strokeText(text, x + (asleep ? s * 0.5 : 0), up);
+    ctx.fillText(text, x + (asleep ? s * 0.5 : 0), up);
+  }
+
+  shadow(x, y, r, colour, alpha) {
+    const { ctx } = this;
+    ctx.fillStyle = colour;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.39, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Slides something towards its square, faster if it has fallen behind.
+  glide(rat, dt, stepMs) {
     const [dr, dc] = [rat.row - rat.shown.row, rat.col - rat.shown.col];
     const gap = Math.abs(dr) + Math.abs(dc);
     if (gap < 0.001) return false;
-    const step = Math.min(1, ((dt / STEP_MS) * Math.max(1, gap)) / gap);
+    const step = Math.min(1, ((dt / stepMs) * Math.max(1, gap)) / gap);
     rat.shown.row += dr * step;
     rat.shown.col += dc * step;
     return true;

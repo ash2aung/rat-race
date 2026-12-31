@@ -65,6 +65,7 @@ input:not([type='checkbox']) {
 }
 input::placeholder { color: #857d5e; }
 .status { min-height: 1.4em; line-height: 1.4; }
+#lobby-note:empty { display: none; }
 .status.is-error { font-weight: 600; color: #7a1210; }
 
 .menu { width: min(100%, 860px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 24px 48px; align-items: center; }
@@ -79,8 +80,11 @@ input::placeholder { color: #857d5e; }
 .lobby { width: min(100%, 420px); display: grid; gap: 14px; text-align: center; }
 .big-code { font-size: 4.4rem; line-height: 1; font-weight: 700; letter-spacing: 0.14em; margin-right: -0.14em; user-select: all; }
 .seats { list-style: none; padding: 0; display: grid; gap: 8px; text-align: left; }
-.seat { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px; min-height: 60px; padding: 2px 14px 2px 6px; background: var(--maze); color: #fff; border: var(--line) solid var(--ink); }
+.seat { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; min-height: 60px; padding: 2px 8px 2px 6px; background: var(--maze); color: #fff; border: var(--line) solid var(--ink); }
 .seat canvas { width: 52px; height: 52px; }
+.seat .btn { color: var(--ink); }
+.seat > :nth-child(4) { grid-column: 4; }
+.gap { position: fixed; inset: auto 12px 12px; margin: auto; width: fit-content; padding: 8px 16px; color: #fff; background: #7a1210; border: var(--line) solid var(--ink); }
 .seat.is-empty { background: transparent; color: var(--ink); }
 .seat.is-empty canvas { opacity: 0.45; }
 .seat b, .score b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

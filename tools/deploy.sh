@@ -2,6 +2,10 @@
 # Builds the game and publishes it to the gh-pages branch, which GitHub serves at ash2aung.me/rat-race.
 set -eu
 cd "$(dirname "$0")/.."
+if ! grep -qs '^VITE_SERVER=wss://' .env.production; then
+  echo "Put the game server's address in .env.production first: VITE_SERVER=wss://..." >&2
+  exit 1
+fi
 npm test
 npm run build
 touch dist/.nojekyll

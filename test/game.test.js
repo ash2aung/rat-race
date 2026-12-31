@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { botStep } from '../src/game/bot.js';
 import { CHEESE_TO_WIN, Match, STEP_MS } from '../src/game/match.js';
 import { CORNERS, SIDE, at, buildMaze, distances, placeCheese } from '../src/game/maze.js';
-import { decode, encodeCheese, encodeMove, encodeStart, encodeWin } from '../src/game/protocol.js';
+import { decode, encodeCat, encodeCaught, encodeCheese, encodeMove, encodeStart, encodeWin } from '../src/game/protocol.js';
 import { RaceView } from '../src/game/view.js';
 
 // A small seeded generator, so a failing maze can be made again.
@@ -102,7 +102,7 @@ describe('the referee', () => {
       if (m.move(0, row === 1 ? 2 : 1, col, t) === 'move') made++;
     }
     expect(made).toBeLessThanOrEqual(10000 / (STEP_MS * 0.93) + 5);
-    expect(made).toBeGreaterThan(70);
+    expect(made).toBeGreaterThan((10000 / STEP_MS) * 0.9);
   });
 
   test('the third cheese wins, and nothing counts after it', () => {
@@ -156,6 +156,81 @@ describe("a player's view", () => {
     const { view } = table();
     expect(view.receive(encodeMove(1, 2, SIDE - 2, 0))).toBeNull();
     expect(view.rats[1].row).toBe(1);
+  });
+});
+
+describe('the cat', () => {
+  // Bots racing with a cat about, on a clock of our own.
+  const race = (seed) => {
+    const m = new Match(everyone, { random: seeded(seed), cat: true });
+    const due = [300, 330, 360, 390];
+    let catDue = 0;
+    let caught = 0;
+    for (let t = 10; m.winner === null && t < 300000; t += 10) {
+      if (t >= catDue) {
+        const turn = m.catTurn(t);
+        catDue = t + turn.wait;
+        if (turn.caught !== null) caught++;
+        expect(m.floor[at(m.cat.row, m.cat.col)]).toBe(1);
+        expect(CORNERS.some(([r, c]) => r === m.cat.row && c === m.cat.col)).toBe(false);
+      }
+      for (const rat of m.running) {
+        if (t < due[rat.id]) continue;
+        due[rat.id] = t + 440;
+        const step = botStep(m, rat.id);
+        if (step && m.move(rat.id, step.row, step.col, t) === 'caught') caught++;
+        expect(new Set(m.running.map((r) => at(r.row, r.col))).size).toBe(4);
+      }
+    }
+    return { winner: m.winner, caught };
+  };
+
+  test('catches someone in most races, but every race still gets won', () => {
+    const races = Array.from({ length: 30 }, (_, seed) => race(seed));
+    expect(races.every((r) => r.winner !== null)).toBe(true);
+    const caught = races.reduce((n, r) => n + r.caught, 0) / races.length;
+    expect(caught).toBeGreaterThan(0.5);
+    expect(caught).toBeLessThan(6);
+  });
+
+  test('lets a rat step over it asleep, but not awake', () => {
+    const m = new Match(everyone, { random: seeded(1), cat: true });
+    const [row, col] = [CORNERS[0][0], CORNERS[0][1] + 1];
+    Object.assign(m.cat, { row, col, mode: 'nap' });
+    expect(m.move(0, row, col, 1000)).not.toBe('caught');
+    m.move(0, row, col - 1, 2000);
+    m.cat.mode = 'prowl';
+    expect(m.move(0, row, col, 3000)).toBe('caught');
+  });
+
+  test('never drops a caught rat on the cheese', () => {
+    const m = new Match(everyone, { random: seeded(2), cat: true });
+    [m.cheese.row, m.cheese.col] = CORNERS[0];
+    m.caught(m.rats[0], 1000);
+    expect(Math.abs(m.rats[0].row - CORNERS[0][0]) + Math.abs(m.rats[0].col - CORNERS[0][1])).toBe(1);
+  });
+
+  test('never shuts a lone bot out of the race for good', () => {
+    for (let seed = 0; seed < 60; seed++) {
+      const m = new Match([true, false, true, false], { random: seeded(seed), cat: true });
+      let [bot, cat] = [400, 0];
+      let t = 0;
+      for (; m.winner === null && t < 240000; t += 10) {
+        if (t >= cat) cat = t + m.catTurn(t).wait;
+        if (t < bot) continue;
+        bot = t + 440;
+        const step = botStep(m, 0);
+        if (step) m.move(0, step.row, step.col, t);
+      }
+      expect(m.winner, `seed ${seed}`).toBe(0);
+    }
+  });
+
+  test('its packets come back as they went', () => {
+    for (const mode of ['nap', 'prowl', 'chase']) {
+      expect(decode(encodeCat({ row: 9, col: 20, mode }, 1))).toMatchObject({ type: 'cat', row: 9, col: 20, mode, race: 1 });
+    }
+    expect(decode(encodeCaught(2, 19, 1, 0))).toEqual({ type: 'caught', id: 2, row: 19, col: 1, race: 0 });
   });
 });
 

@@ -7,6 +7,8 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
+    "play": "tools/play.sh",
+    "server": "wrangler dev --var ORIGINS:\"http://localhost:5173 http://localhost:4391\"",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -17,7 +19,8 @@
   "devDependencies": {
     "playwright": "^1.66.1",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
     "@fontsource/jersey-15": "^6.0.1"

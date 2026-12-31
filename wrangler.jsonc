@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rat-race",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": { "ORIGINS": "https://ash2aung.me" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  // SQLite-backed objects are the kind Cloudflare's free plan includes. Nothing is stored.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
