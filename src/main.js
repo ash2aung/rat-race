@@ -8,6 +8,7 @@ import { enter } from './net/online.js';
 import { Board, COLOURS, COLOUR_NAMES, loadArt, lookOf, portrait } from './ui/board.js';
 import { SETTINGS } from './ui/scene.js';
 import { Input } from './ui/input.js';
+import { drawMini } from './ui/mini.js';
 import { isMuted, setMuted, sounds } from './ui/sound.js';
 import { drawTitle } from './ui/title.js';
 import { Wardrobe } from './ui/wardrobe.js';
@@ -28,6 +29,7 @@ let goAt = 0;
 let nextStep = 0;
 let counted = null;
 let chasing = false;
+let close = localStorage.getItem('rat-race:whole') !== '1'; // on a phone: near your rat, or the whole maze
 let refocus = null; // the seat whose button was just pressed
 
 function screen(name) {
@@ -255,12 +257,22 @@ function showLook(look) {
   for (const canvas of document.querySelectorAll('.my-rat')) portrait(canvas, look, 1, false, true);
 }
 
+const SQUARE = 30; // how big a square is on a phone, up close
+const onPhone = () => getComputedStyle($('mini')).display !== 'none'; // style.css knows which screens are
+
 function resize() {
   const stage = $('stage').getBoundingClientRect();
+  if (onPhone()) {
+    board.fit(stage.width - 8, stage.height - 8, close ? SQUARE : 0);
+    $('stage').style.setProperty('--board', `${Math.min(stage.width, stage.height)}px`);
+    $('mini').setAttribute('aria-label', close ? 'Show the whole maze' : 'Show the maze up close');
+    return;
+  }
   const upright = matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
   const below = upright ? document.querySelector('.controls').offsetHeight + 28 : 16;
   const top = upright ? stage.top + scrollY : 12;
-  board.fit(Math.max(168, Math.min(stage.width - 8, innerHeight - top - below)));
+  const size = Math.max(168, Math.min(stage.width - 8, innerHeight - top - below));
+  board.fit(size, size);
   $('stage').style.setProperty('--board', board.canvas.style.width);
 }
 
@@ -287,6 +299,7 @@ function frame(now) {
       nextStep = (now - nextStep < STEP_MS / 4 ? nextStep : now) + STEP_MS;
     }
     board.draw(now, dt);
+    if ($('mini').offsetParent) drawMini($('mini').firstChild, view, board, now);
   }
   requestAnimationFrame(frame);
 }
@@ -334,6 +347,11 @@ $('share').addEventListener('click', async () => {
     $('share').textContent = url;
   }
   setTimeout(() => ($('share').textContent = 'Copy the link'), 2500);
+});
+$('mini').addEventListener('click', () => {
+  close = !close;
+  localStorage.setItem('rat-race:whole', close ? '0' : '1');
+  resize();
 });
 const showMute = () => ($('mute').textContent = isMuted() ? 'Sound off' : 'Sound on');
 $('mute').addEventListener('click', () => {

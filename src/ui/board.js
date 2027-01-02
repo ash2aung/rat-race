@@ -77,6 +77,7 @@ export class Board {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.square = 0;
+    this.at = null; // the top left of what's showing, in canvas pixels
   }
 
   show(view) {
@@ -87,7 +88,7 @@ export class Board {
     this.fog = drawFog(setting);
     this.outside = drawOutside(art.maps, view.floor, setting, COLOURS);
     this.landmarks = landmarksOf(view.floor);
-    this.sized = null;
+    this.sized = this.at = null;
     // The outer wall is never hidden, as in the original.
     this.lit = Float32Array.from(view.floor, (_, i) => {
       const [r, c] = [Math.floor(i / SIDE), i % SIDE];
@@ -112,16 +113,38 @@ export class Board {
     });
   }
 
-  // Fits the board into this many CSS pixels, on whole device pixels.
-  fit(size) {
+  // Fits the board into this many CSS pixels, on whole device pixels. With a size for the squares it
+  // shows only the part of the maze around your rat; without one, all of it.
+  fit(width, height, size = 0) {
     const ratio = Math.min(window.devicePixelRatio || 1, 3);
-    const square = Math.max(8, Math.floor((size * ratio) / SIDE));
-    if (square === this.square && ratio === this.ratio) return;
+    const whole = Math.max(8, Math.floor((Math.min(width, height) * ratio) / SIDE));
+    const square = Math.max(whole, Math.round(size * ratio));
+    const [w, h] = [width, height].map((side) => Math.min(square * SIDE, size ? Math.floor(side * ratio) : Infinity));
+    if (square === this.square && ratio === this.ratio && w === this.canvas.width && h === this.canvas.height) return;
+    if (square !== this.square) this.sized = null;
+    this.at = null;
     this.square = square;
-    this.sized = null;
     this.ratio = ratio;
-    this.canvas.width = this.canvas.height = square * SIDE;
-    this.canvas.style.width = this.canvas.style.height = `${(square * SIDE) / ratio}px`;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.canvas.style.width = `${w / ratio}px`;
+    this.canvas.style.height = `${h / ratio}px`;
+  }
+
+  // Keeps your rat in the middle, without showing past the outer wall.
+  follow(dt) {
+    const { canvas, view, square: s } = this;
+    const { row, col } = view.rats[view.you].shown;
+    const to = [[col, canvas.width], [row, canvas.height]].map(([n, side]) => Math.min(Math.max((n + 0.5) * s - side / 2, 0), s * SIDE - side));
+    const ease = 1 - Math.exp(-dt / 110);
+    this.at = this.at ? this.at.map((from, i) => from + (to[i] - from) * ease) : to;
+  }
+
+  // Whether anything of a square is showing, or of what stands this much over its edges.
+  shows(row, col, over = 0) {
+    const { canvas, at: [left, top], square: s } = this;
+    const [far, near] = [(1 + over) * s, over * s];
+    return col * s + far > left && col * s - near < left + canvas.width && row * s + far > top && row * s - near < top + canvas.height;
   }
 
   draw(time, dt) {
@@ -135,11 +158,15 @@ export class Board {
     for (const block of this.landmarks) {
       if (block.some((i) => view.seen[i])) for (const i of block) this.lit[i] = Math.min(1, this.lit[i] + dt / 160);
     }
-    ctx.drawImage(scene, 0, 0);
+    this.follow(dt);
+    const [left, top] = this.at.map(Math.round);
+    ctx.setTransform(1, 0, 0, 1, -left, -top);
+    const { width, height } = this.canvas;
+    ctx.drawImage(scene, left, top, width, height, left, top, width, height);
     for (let i = 0; i < this.lit.length; i++) {
       const [x, y] = [(i % SIDE) * s, Math.floor(i / SIDE) * s];
       if (view.seen[i] && this.lit[i] < 1) this.lit[i] = Math.min(1, this.lit[i] + dt / 160);
-      if (this.lit[i] === 1) continue;
+      if (this.lit[i] === 1 || !this.shows(Math.floor(i / SIDE), i % SIDE)) continue;
       ctx.globalAlpha = 1 - this.lit[i];
       ctx.drawImage(fog, x, y, s, s, x, y, s, s);
       // The outer wall beside it keeps to itself what joins on here.
@@ -163,7 +190,36 @@ export class Board {
     if (under) this.drawCheese(under, 0.9, s * 0.3 + bob);
     // Names go over everything, yours last.
     const named = view.rats.filter((rat) => rat && rat.outUntil <= performance.now()).sort((a, z) => (a.id === view.you) - (z.id === view.you));
-    for (const rat of named) this.drawTag(rat, (rat.shown.col + 0.5) * s, (rat.shown.row + 0.94) * s);
+    for (const rat of named) if (this.shows(rat.shown.row, rat.shown.col)) this.drawTag(rat, (rat.shown.col + 0.5) * s, (rat.shown.row + 0.94) * s);
+    for (const cheese of [view.cheese, ...view.drops]) if (!this.shows(cheese.row, cheese.col)) this.point(cheese, '#fbb600', art.cheese);
+    if (view.cat?.mode === 'chase' && !this.shows(view.cat.shown.row, view.cat.shown.col, 0.6)) this.point(view.cat, '#ff5a4a');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // A badge at the edge, pointing to something the board isn't showing.
+  point({ row, col }, colour, picture) {
+    const { ctx, canvas, at: [left, top], square: s } = this;
+    const r = s * 0.62;
+    const edge = r * 1.6;
+    const [tx, ty] = [(col + 0.5) * s, (row + 0.5) * s];
+    const x = Math.min(Math.max(tx, left + edge), left + canvas.width - edge);
+    const y = Math.min(Math.max(ty, top + edge), top + canvas.height - edge);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(ty - y, tx - x));
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0.6, -0.6);
+    ctx.lineTo(r * 1.5, 0);
+    ctx.closePath();
+    ctx.restore();
+    ctx.fillStyle = colour;
+    ctx.fill();
+    ctx.lineWidth = s * 0.11;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#17100f';
+    ctx.stroke();
+    if (picture) ctx.drawImage(picture, x - r * 0.75, y - r * 0.75, r * 1.5, r * 1.5);
+    else this.mark('!', x, y + s * 0.33, s, '#fff');
   }
 
   drawCheese({ row, col }, size, down) {
@@ -224,8 +280,9 @@ export class Board {
     ctx.textAlign = 'center';
     const [w, h] = [ctx.measureText(text).width + size * 0.5, size * 0.9];
     // Over the hat, and never off the board.
-    const cx = Math.min(Math.max(x, w / 2 + 2), this.canvas.width - w / 2 - 2);
-    const top = Math.max(2, y - s * 1.62 - h);
+    const [left, above] = this.at;
+    const cx = Math.min(Math.max(x, left + w / 2 + 2), left + this.canvas.width - w / 2 - 2);
+    const top = Math.max(above + 2, y - s * 1.62 - h);
     ctx.fillStyle = '#000';
     ctx.fillRect(cx - w / 2 - s * 0.06, top - s * 0.06, w + s * 0.12, h + s * 0.12);
     ctx.fillStyle = you ? '#fff' : COLOURS[rat.id];

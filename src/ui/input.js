@@ -12,6 +12,7 @@ export class Input {
     this.steering = new Steering();
     this.aimed = null; // where the thumb on the pad is pointing
     this.pad = pad;
+    this.finger = null; // the last one down is the one that counts
 
     addEventListener('keydown', (e) => {
       const dir = KEYS[e.code];
@@ -34,7 +35,8 @@ export class Input {
       this.aimed = dir;
       pad.dataset.dir = dir;
     };
-    const lift = () => {
+    const lift = (e) => {
+      if (e.pointerId !== this.finger) return;
       this.steering.release(this.aimed);
       this.aimed = null;
       delete pad.dataset.dir;
@@ -42,9 +44,10 @@ export class Input {
     pad.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       pad.setPointerCapture(e.pointerId);
+      this.finger = e.pointerId;
       aim(e);
     });
-    pad.addEventListener('pointermove', (e) => pad.hasPointerCapture(e.pointerId) && aim(e));
+    pad.addEventListener('pointermove', (e) => e.pointerId === this.finger && pad.hasPointerCapture(e.pointerId) && aim(e));
     pad.addEventListener('pointerup', lift);
     pad.addEventListener('pointercancel', lift);
     pad.addEventListener('contextmenu', (e) => e.preventDefault());
