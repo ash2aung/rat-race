@@ -1,7 +1,8 @@
-"""Packs the original Java game's art (MazeGame/.../resources/game) into small pictures for the web.
+"""Packs the original Java game's cheese (MazeGame/.../resources/game) into a small picture for the web.
 
-The originals are blown up to 640 px. Read back at their real size they fit in two small PNGs. The
-rats are drawn by src/ui/rats.js, so they can change clothes, and the maps by tools/draw-maps.py.
+The original is blown up to 640 px; this reads it back at its real size. The rats are drawn by
+src/ui/rats.js, so they can change clothes, the maps by tools/draw-maps.py and the title by
+tools/draw-title.py.
 
     python3 tools/pack-art.py
 """
@@ -22,18 +23,7 @@ def native(path, k):
     return small
 
 
-# The welcome picture, without its rat: the page draws the player's own there (src/ui/title.js). Eight
-# more rows make room for one in a tall hat, and the cheese comes down four to sit level with it.
-SAND = (177, 169, 131, 255)
-ROOM = 8
-old = native(SRC / "Welcome.png", 10)
-cheese = old[22:44, 35:61].copy()
-old[22:44, 35:61] = SAND
-old[47:62, 5:24] = SAND
-title = np.concatenate([old[:47], np.repeat(old[47:48], ROOM, 0), old[47:]])
-title[26:48, 35:61] = cheese
-
 OUT.mkdir(parents=True, exist_ok=True)
-for name, a in {"cheese": native(SRC / "Cheese.png", 20), "title": title}.items():
-    Image.fromarray(a).save(OUT / f"{name}.png", optimize=True)
-    print(name, a.shape, (OUT / f"{name}.png").stat().st_size, "bytes")
+cheese = native(SRC / "Cheese.png", 20)
+Image.fromarray(cheese).save(OUT / "cheese.png", optimize=True)
+print(cheese.shape, (OUT / "cheese.png").stat().st_size, "bytes")

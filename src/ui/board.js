@@ -35,17 +35,17 @@ function sheet(width, height) {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
-let art;
+export let art;
 export const loadArt = async () => {
-  const [maps, cheese, cat] = await Promise.all(['maps', 'cheese', 'cat'].map((name) => load(name, name === 'maps' ? 1 : UP)));
-  art = { maps, cheese, cat };
+  const [maps, title, cheese, cat] = await Promise.all([load('maps', 1), load('title', 1), load('cheese', UP), load('cat', UP)]);
+  art = { maps, title, cheese, cat };
 };
 
 // Somebody's look, or for a bot the original rat of that colour.
 export const lookOf = (racer, id) => racer?.look ?? classicLook(id);
 
 // These frames of a rat dressed like this, side by side.
-function dress(look, frames) {
+export function dress(look, frames) {
   const small = sheet(CELL * frames.length, CELL);
   frames.forEach((frame, i) => small.ctx.putImageData(new ImageData(pixels(look, frame), CELL), i * CELL, 0));
   const big = sheet(small.canvas.width * UP, CELL * UP);
@@ -55,7 +55,7 @@ function dress(look, frames) {
 }
 const ALL = [...Array(FRAMES).keys()];
 
-function drawSprite(ctx, sheet, frame, flip, x, y, size) {
+export function drawSprite(ctx, sheet, frame, flip, x, y, size) {
   ctx.save();
   ctx.translate(x, y);
   if (flip) ctx.scale(-1, 1);

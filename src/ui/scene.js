@@ -3,9 +3,9 @@
 // every player sees the same map without any of it being sent.
 import { CORNERS, SIDE, at } from '../game/maze.js';
 
-const SQ = 20;
-const FACE = 9; // how much of a wall's front shows below its top
-const BLOCK = 108; // one setting's pieces
+export const SQ = 20;
+export const FACE = 9; // how much of a wall's front shows below its top
+export const BLOCK = 108; // one setting's pieces
 const TALL = 4; // how far props and landmarks rise above their own squares
 const INK = '#120c10';
 
@@ -22,10 +22,11 @@ export const SETTINGS = [
 // Where each kind of piece starts in a setting's top row, and how many there are.
 const FLOORS = [0, 4];
 const DETAILS = [4, 4];
-const TOPS = [8, 3];
-const FRONTS = [11, 2];
+export const TOPS = [8, 3];
+export const FRONTS = [11, 2];
 const ODD_FRONT = [13, 1]; // a window, a drain, some ivy
 const TOPPERS = [14, 3];
+export const PROPS = 6; // in the row below
 
 const seedOf = (floor) => floor.reduce((n, open) => Math.imul(n ^ (open + 1), 16777619), 2166136261);
 
@@ -79,7 +80,7 @@ export function drawScene(sheet, floor, setting, colours, seed = seedOf(floor)) 
       return hand.splice(Math.floor(random() * hand.length), 1)[0];
     };
   };
-  const nextProp = deal(6);
+  const nextProp = deal(PROPS);
   const nextLandmark = deal(2);
 
   const open = (r, c) => r >= 0 && c >= 0 && r < SIDE && c < SIDE && !!floor[at(r, c)];

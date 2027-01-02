@@ -9,13 +9,14 @@ import { Board, COLOURS, COLOUR_NAMES, loadArt, lookOf, portrait } from './ui/bo
 import { SETTINGS } from './ui/scene.js';
 import { Input } from './ui/input.js';
 import { drawMini } from './ui/mini.js';
+import { Poster } from './ui/poster.js';
 import { isMuted, setMuted, sounds } from './ui/sound.js';
-import { drawTitle } from './ui/title.js';
 import { Wardrobe } from './ui/wardrobe.js';
 
 const $ = (id) => document.getElementById(id);
 const app = $('app');
 const board = new Board($('board'));
+const poster = new Poster($('poster'));
 const wardrobe = new Wardrobe((look) => {
   showLook(look);
   tell({ t: 'look', look });
@@ -36,6 +37,7 @@ function screen(name) {
   app.dataset.screen = name;
   for (const section of app.children) section.hidden = section.dataset.for !== name;
   if (name === 'race') resize();
+  if (name === 'menu') poster.fit();
   else input.clear();
   wardrobe.open(name === 'wardrobe');
 }
@@ -253,7 +255,7 @@ function showResult(id) {
 }
 
 function showLook(look) {
-  drawTitle($('title-rat'), look);
+  poster.wear(look);
   for (const canvas of document.querySelectorAll('.my-rat')) portrait(canvas, look, 1, false, true);
 }
 
@@ -301,6 +303,7 @@ function frame(now) {
     board.draw(now, dt);
     if ($('mini').offsetParent) drawMini($('mini').firstChild, view, board, now);
   }
+  if (app.dataset.screen === 'menu') poster.draw(now, dt);
   requestAnimationFrame(frame);
 }
 
@@ -361,14 +364,21 @@ $('mute').addEventListener('click', () => {
 // Closing the tab tells the others, so nobody waits for a rat that isn't coming.
 addEventListener('pagehide', () => link?.close());
 addEventListener('pageshow', (e) => e.persisted && location.reload());
-addEventListener('resize', () => app.dataset.screen === 'race' && resize());
+addEventListener('resize', () => {
+  if (app.dataset.screen === 'race') resize();
+  if (app.dataset.screen === 'menu') poster.fit();
+});
 
 window.__ratRace = () => view; // for test/four-players.mjs
 window.__ratRaceDrop = () => link?.drop?.();
 
 showMute();
 $('name').value = localStorage.getItem('rat-race:name') ?? '';
+const showName = () => (poster.name = $('name').value.trim());
+$('name').addEventListener('input', showName);
+showName();
 $('code').value = cleanCode(new URLSearchParams(location.search).get('game'));
-await loadArt();
+await Promise.all([loadArt(), document.fonts.load("20px 'Jersey 15'")]);
 wardrobe.start();
+poster.fit();
 requestAnimationFrame(frame);
